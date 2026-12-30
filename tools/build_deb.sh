@@ -3,6 +3,7 @@
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build" # keeps your folder names out of the app
 cargo build --release --bin mecanotes
 ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 d=target/deb; rm -rf "$d"; mkdir -p dist "$d"/{DEBIAN,usr/bin,usr/share/applications,usr/share/icons/hicolor/256x256/apps,usr/share/doc/mecanotes}

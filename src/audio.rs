@@ -64,6 +64,7 @@ struct Tape {
     data: Arc<Vec<i16>>,
     pos: f64,
     step: f64,
+    gain: f32,
 }
 
 #[derive(Default)]
@@ -91,7 +92,7 @@ impl Mixer {
             let i = t.pos as usize;
             if let Some(&a) = t.data.get(i) {
                 let b = t.data.get(i + 1).copied().unwrap_or(a);
-                out += (a as f32 + (b as f32 - a as f32) * t.pos.fract() as f32) / 32768.0;
+                out += (a as f32 + (b as f32 - a as f32) * t.pos.fract() as f32) / 32768.0 * t.gain;
                 t.pos += t.step;
             } else {
                 self.tape = None;
@@ -195,7 +196,8 @@ impl Audio {
     pub fn play(&mut self, data: Arc<Vec<i16>>, rate: u32, at: f32, speed: f64) -> bool {
         let ok = self.open();
         let pos = data.len() as f64 * at.clamp(0.0, 1.0) as f64;
-        self.mix.lock().unwrap_or_else(|e| e.into_inner()).tape = Some(Tape { data, pos, step: rate as f64 / self.out_rate * speed });
+        let gain = boost(&data);
+        self.mix.lock().unwrap_or_else(|e| e.into_inner()).tape = Some(Tape { data, pos, step: rate as f64 / self.out_rate * speed, gain });
         ok
     }
 
@@ -226,6 +228,12 @@ pub fn read_wav(bytes: &[u8]) -> Option<(Vec<i16>, u32)> {
     Some((r.into_samples::<i16>().map_while(Result::ok).collect(), rate))
 }
 
+/// Brings a quiet recording up to a normal level, within reason: hiss gets louder too.
+fn boost(d: &[i16]) -> f32 {
+    let peak = d.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) as f32 / 32768.0;
+    (0.8 / peak.max(0.001)).clamp(1.0, 12.0)
+}
+
 /// Cuts every quiet stretch down to a fifth of a second.
 pub fn skip_silence(d: &[i16], rate: u32) -> Vec<i16> {
     let (win, keep) = ((rate / 50).max(1) as usize, 10);
@@ -253,7 +261,7 @@ pub fn bars(peaks: &[f32], n: usize) -> Vec<f32> {
             peaks[a.min(b - 1)..b].iter().fold(0.0f32, |m, &x| m.max(x))
         })
         .collect();
-    let top = v.iter().fold(0.06f32, |m, &x| m.max(x));
+    let top = v.iter().fold(0.01f32, |m, &x| m.max(x));
     v.iter().map(|x| (x / top).sqrt().max(0.08)).collect()
 }
 
@@ -267,12 +275,13 @@ pub struct Shaper {
     lp: f32,
     env: f32,
     gate: f32,
+    floor: f32,
     hz: f32,
 }
 
 impl Shaper {
     pub fn new(from: u32, to: u32, clean: bool) -> Self {
-        Shaper { step: to as f32 / from as f32, phase: 0.0, acc: 0.0, n: 0.0, clean, lp: 0.0, env: 0.0, gate: 1.0, hz: from as f32 }
+        Shaper { step: to as f32 / from as f32, phase: 0.0, acc: 0.0, n: 0.0, clean, lp: 0.0, env: 0.0, gate: 1.0, floor: 0.002, hz: from as f32 }
     }
     pub fn run(&mut self, input: &[f32], out: &mut Vec<i16>) -> f32 {
         let mut peak = 0.0f32;
@@ -283,7 +292,9 @@ impl Shaper {
                 self.lp += (x - self.lp) * lp;
                 x -= self.lp;
                 self.env = (self.env * (1.0 - 12.0 / self.hz)).max(x.abs());
-                let want = if self.env > 0.012 { 1.0 } else { 0.15 };
+                // Follows the room's own noise, slowly upwards and at once downwards. Never above a soft voice
+                self.floor = (self.floor * (1.0 + 0.23 / self.hz)).min(self.env).clamp(0.0003, 0.008);
+                let want = if self.env > self.floor * 2.5 { 1.0 } else { 0.3 };
                 self.gate += (want - self.gate) * (60.0 / self.hz);
                 x *= self.gate;
             }
@@ -331,6 +342,17 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_voice_gets_through_and_plays_back_loud() {
+        let soft: Vec<f32> = (0..96_000).map(|i| (i as f32 * 300.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.015).collect();
+        let mut out = vec![];
+        Shaper::new(48_000, 48_000, true).run(&soft, &mut out);
+        let peak = out[48_000..].iter().map(|s| s.unsigned_abs()).max().unwrap();
+        assert!(peak > 400, "{peak}");
+        assert!(boost(&out) * peak as f32 / 32768.0 > 0.15);
+        assert_eq!(boost(&[30_000]), 1.0);
+    }
+
+    #[test]
     fn silence_is_skipped_but_sound_is_not() {
         let mut d = vec![8000i16; 16_000];
         d.extend(vec![0; 32_000]);
@@ -343,7 +365,7 @@ mod tests {
     fn mixer_finishes_voices_and_tape() {
         let mut m = Mixer::default();
         m.voices.push(Voice { data: Arc::new(vec![0.5; 10]), pos: 0.0, step: 1.0, gain: 1.0, wait: 3 });
-        m.tape = Some(Tape { data: Arc::new(vec![1000; 20]), pos: 0.0, step: 1.0 });
+        m.tape = Some(Tape { data: Arc::new(vec![1000; 20]), pos: 0.0, step: 1.0, gain: 1.0 });
         let v: Vec<f32> = (0..30).map(|_| m.next()).collect();
         assert!(v[0] < 0.1 && v[5] > 0.4 && v[29] == 0.0);
         assert!(m.voices.is_empty() && m.tape.is_none());

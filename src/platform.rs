@@ -44,7 +44,7 @@ mod files {
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::*;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub mod mic {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use std::sync::{Arc, Mutex};
@@ -131,6 +131,104 @@ mod desktop {
     pub const TOUCH: bool = false;
 }
 
+/// Android's own recorder. cpal's AAudio input asks for the voice recognition source, which is quiet on purpose,
+/// and gave a Motorola Razr 60 Ultra nothing at all.
+#[cfg(target_os = "android")]
+pub mod mic {
+    use jni::objects::JValue;
+    use jni::{JNIEnv, JavaVM};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread::JoinHandle;
+
+    pub struct Mic {
+        pub rate: u32,
+        buf: Arc<Mutex<Vec<f32>>>,
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    const SOURCE_MIC: i32 = 1;
+    const MONO: i32 = 16;
+    const PCM16: i32 = 2;
+
+    fn record(env: &mut JNIEnv, buf: &Mutex<Vec<f32>>, stop: &AtomicBool, ready: &mpsc::Sender<Result<u32, String>>) -> jni::errors::Result<()> {
+        let class = env.find_class("android/media/AudioRecord")?;
+        for rate in [48_000, 44_100, 16_000] {
+            let min = env.call_static_method(&class, "getMinBufferSize", "(III)I", &[rate.into(), MONO.into(), PCM16.into()])?.i()?;
+            if min <= 0 {
+                continue;
+            }
+            // Room for a quarter of a second, so a busy moment drops nothing
+            let bytes = min.max(rate / 2);
+            let args: [JValue; 5] = [SOURCE_MIC.into(), rate.into(), MONO.into(), PCM16.into(), bytes.into()];
+            let rec = env.new_object(&class, "(IIIII)V", &args)?;
+            if env.call_method(&rec, "getState", "()I", &[])?.i()? != 1 {
+                env.call_method(&rec, "release", "()V", &[])?;
+                continue;
+            }
+            env.call_method(&rec, "startRecording", "()V", &[])?;
+            if env.call_method(&rec, "getRecordingState", "()I", &[])?.i()? != 3 {
+                env.call_method(&rec, "release", "()V", &[])?;
+                break;
+            }
+            let _ = ready.send(Ok(rate as u32));
+            let n = rate / 50;
+            let chunk = env.new_short_array(n)?;
+            let mut s = vec![0i16; n as usize];
+            while !stop.load(Ordering::Relaxed) {
+                let got = env.call_method(&rec, "read", "([SII)I", &[(&chunk).into(), 0.into(), n.into()])?.i()?;
+                if got <= 0 {
+                    eprintln!("microphone: read gave {got}");
+                    break;
+                }
+                let s = &mut s[..got as usize];
+                env.get_short_array_region(&chunk, 0, s)?;
+                buf.lock().unwrap_or_else(|e| e.into_inner()).extend(s.iter().map(|&x| x as f32 / 32768.0));
+            }
+            env.call_method(&rec, "stop", "()V", &[])?;
+            env.call_method(&rec, "release", "()V", &[])?;
+            return Ok(());
+        }
+        let _ = ready.send(Err("no recorder would start".into()));
+        Ok(())
+    }
+
+    impl Mic {
+        pub fn open() -> Result<Mic, String> {
+            let vm = super::android::vm().ok_or("no Java")?;
+            let (buf, stop) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
+            let (tx, rx) = mpsc::channel();
+            let (b, s) = (buf.clone(), stop.clone());
+            let thread = std::thread::spawn(move || {
+                let vm: JavaVM = vm;
+                let Ok(mut env) = vm.attach_current_thread() else { return };
+                if let Err(e) = record(&mut env, &b, &s, &tx) {
+                    let _ = env.exception_describe();
+                    let _ = env.exception_clear();
+                    let _ = tx.send(Err(e.to_string()));
+                }
+            });
+            // Dropping `mic` on any early return stops and joins the thread
+            let mut mic = Mic { rate: 0, buf, stop, thread: Some(thread) };
+            mic.rate = rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|_| "the recorder didn't answer".to_string())??;
+            Ok(mic)
+        }
+        pub fn take(&self) -> Vec<f32> {
+            std::mem::take(&mut *self.buf.lock().unwrap_or_else(|e| e.into_inner()))
+        }
+    }
+
+    impl Drop for Mic {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 mod android {
     use jni::objects::{JObject, JValue};
@@ -164,10 +262,15 @@ mod android {
         APP.get().and_then(|a| a.internal_data_path()).unwrap_or_default()
     }
 
+    pub fn vm() -> Option<JavaVM> {
+        // Safe: the pointer belongs to the running app and lives as long as the process
+        unsafe { JavaVM::from_raw(APP.get()?.vm_as_ptr().cast()) }.ok()
+    }
+
     fn with<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Option<R> {
         let app = APP.get()?;
-        // Safe: both pointers belong to the running activity and outlive this call
-        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+        let vm = vm()?;
+        // Safe: it belongs to the running activity and outlives this call
         let act = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
         let mut env = vm.attach_current_thread_permanently().ok()?;
         let r = env.with_local_frame(24, |env| f(env, &act));

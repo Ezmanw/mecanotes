@@ -2,6 +2,7 @@
 # Builds the web version into dist/web. Serve that folder with any static file server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build" # keeps your folder names out of the app
 cargo build --release --lib --target wasm32-unknown-unknown
 want="$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p}' Cargo.lock)"
 bg=target/tools/bin/wasm-bindgen

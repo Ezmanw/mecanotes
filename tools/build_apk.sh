@@ -4,6 +4,7 @@
 # without them a throwaway debug key is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build" # keeps your folder names out of the app
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 [ -n "${JAVA_HOME:-}" ] || { for j in "$HOME"/sdk/jdk/*; do [ -x "$j/bin/javac" ] && export JAVA_HOME="$j"; done; }
 export PATH="$JAVA_HOME/bin:$PATH"

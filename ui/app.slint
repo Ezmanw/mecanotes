@@ -288,11 +288,15 @@ export component Main inherits Window {
             Rectangle {
                 width: min(parent.width - 28px, 460px); height: 72px;
                 x: wide ? 126px : (parent.width - self.width) / 2;
-                // On the phone's recorder it drops in from the top, clear of the buttons
-                property <bool> above: phone && App.tab == 1;
-                y: above ? (App.snack-up ? root.sa-t + 88px : -self.height - 20px) : App.snack-up ? parent.height - self.height - (phone ? stage.nb + 14px : 20px) : parent.height + 20px;
-                visible: self.y < parent.height && self.y > -self.height;
-                animate y { duration: Theme.d; easing: Theme.e; }
+                // On the phone's recorder it drops in from the top, clear of the buttons. Which end is settled when
+                // the message appears, and only `up` is animated, so changing screens never sends it across
+                property <bool> above: phone && App.snack-above;
+                property <float> up: App.snack-up ? 1 : 0;
+                animate up { duration: Theme.d; easing: Theme.e; }
+                property <length> out: above ? -self.height - 20px : parent.height + 20px;
+                property <length> in-y: above ? root.sa-t + 88px : parent.height - self.height - (phone ? stage.nb + 14px : 20px);
+                y: out + (in-y - out) * up;
+                visible: up > 0.001;
                 border-radius: 24px; background: Theme.ink;
                 HorizontalLayout {
                     padding-left: 22px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;

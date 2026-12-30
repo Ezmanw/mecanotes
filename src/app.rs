@@ -41,6 +41,9 @@ struct Recorder {
     level: f32,
     fake: f32,
     flush_in: f32,
+    /// Time since the microphone opened, and the loudest sound since then
+    open_for: f32,
+    heard: f32,
 }
 
 /// Recordings go straight to disk so a long one can't fill memory; the browser has no files, so there it stays in memory.
@@ -926,6 +929,7 @@ impl App {
         self.undo = undo;
         self.ui(|u| {
             u.set_snack(msg.into());
+            u.set_snack_above(self.tab == 1);
             u.set_snack_undo(self.undo.is_some());
             u.set_snack_up(true);
         });
@@ -1108,6 +1112,7 @@ impl App {
         }
         self.rec.shaper = Some(Shaper::new(mic.rate, self.rec.rate, clean));
         self.rec.mic = Some(mic);
+        (self.rec.open_for, self.rec.heard) = (0.0, 0.0);
         self.rec.on = true;
         if self.set.def("awake").is_none() || self.on("awake") {
             platform::keep_awake(true);
@@ -1178,11 +1183,13 @@ impl App {
                     input.push((f * 1400.0).sin() * 0.4 * (f * 2.3).sin().abs());
                 }
             }
+            let before = self.rec.secs;
             let mut out = vec![];
             if let (false, Some(s)) = (input.is_empty(), &mut self.rec.shaper) {
                 for part in input.chunks(2048) {
                     self.rec.level = s.run(part, &mut out);
                     self.rec.peaks.push(self.rec.level);
+                    self.rec.heard = self.rec.heard.max(self.rec.level);
                 }
                 self.rec.secs += out.len() as f32 / self.rec.rate as f32;
                 // Peaks pile up on long recordings: halve them now and then
@@ -1193,6 +1200,17 @@ impl App {
             if self.rec.sink.as_mut().is_some_and(|s| !s.push(&out)) {
                 self.pause_rec();
                 self.snack("Out of space. Recording paused", None);
+            }
+            // A microphone can open fine and still give nothing. Say so instead of recording silence
+            let was = self.rec.open_for;
+            self.rec.open_for += dt;
+            if self.rec.secs == before && was > 2.5 && self.rec.heard == 0.0 {
+                self.pause_rec();
+                self.hint("The microphone isn't sending anything");
+                return;
+            }
+            if was <= 3.0 && self.rec.open_for > 3.0 && self.rec.heard < 0.0004 {
+                self.hint("Recording, but it's silent. Is the microphone blocked?");
             }
             let max = match self.pick("stop").as_str() {
                 "10 min" => 600.0,
@@ -1214,7 +1232,7 @@ impl App {
             self.wave_at = 0.0;
             let busy = self.rec.on || self.wave.iter().any(|v| v > 0.05);
             if self.tab == 1 && busy {
-                let v = if self.rec.on { (self.rec.level * 1.6).sqrt().clamp(0.04, 1.0) } else { 0.04 };
+                let v = if self.rec.on { (self.rec.level * 5.0).sqrt().clamp(0.04, 1.0) } else { 0.04 };
                 for i in 1..WAVE_BARS {
                     if let Some(x) = self.wave.row_data(i) {
                         self.wave.set_row_data(i - 1, x);
@@ -1548,6 +1566,11 @@ impl App {
                     return self.shove(500.0);
                 }
                 let d = n - self.tab;
+                // A message placed for one screen can be in the way on the next. One with Undo is worth keeping
+                if (self.tab == 1 || n == 1) && self.undo.is_none() {
+                    self.snack_left = 0.0;
+                    self.ui(|u| u.set_snack_up(false));
+                }
                 self.fx("nav");
                 self.set_tab(n);
                 self.shove(d as f32 * 260.0);
