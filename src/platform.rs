@@ -1,8 +1,10 @@
 //! The few things each system does its own way: files, buzzing, sharing, the microphone.
 #[cfg(target_os = "android")]
 pub use android::*;
-#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub use desktop::*;
+#[cfg(target_os = "ios")]
+pub use ios::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
 
@@ -95,7 +97,129 @@ pub mod mic {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+/// What the sound is for. Only iOS cares: it decides whether the mute switch counts and whether the microphone may open.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Sound {
+    Clicks,
+    Tape,
+    Record,
+}
+#[cfg(not(target_os = "ios"))]
+pub fn sound_for(_: Sound) {}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use super::Sound;
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_avf_audio::*;
+    use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
+    use objc2_ui_kit::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    /// Shows up in the Files app, so recordings can be taken out.
+    pub fn data_dir() -> PathBuf {
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Documents/Mecanotes")
+    }
+
+    pub fn buzz(ms: &[u64], strength: u8) {
+        let mut at = 0;
+        for (i, &m) in ms.iter().enumerate() {
+            if i % 2 == 0 {
+                let level = ((0.25 + m as f64 * 0.045) * (0.7 + 0.35 * strength as f64)).min(1.0);
+                let style = if m <= 9 { UIImpactFeedbackStyle::Rigid } else { UIImpactFeedbackStyle::Medium };
+                let hit = move || {
+                    let Some(mtm) = MainThreadMarker::new() else { return };
+                    #[allow(deprecated)]
+                    let g = UIImpactFeedbackGenerator::initWithStyle(UIImpactFeedbackGenerator::alloc(mtm), style);
+                    g.impactOccurredWithIntensity(level);
+                };
+                if at == 0 { hit() } else { slint::Timer::single_shot(std::time::Duration::from_millis(at), hit) }
+            }
+            at += m;
+        }
+    }
+
+    pub fn copy(text: &str) -> bool {
+        unsafe { UIPasteboard::generalPasteboard().setString(Some(&NSString::from_str(text))) };
+        true
+    }
+
+    fn top(mtm: MainThreadMarker) -> Option<Retained<UIViewController>> {
+        #[allow(deprecated)]
+        let windows = UIApplication::sharedApplication(mtm).windows();
+        let mut vc = windows.iter().find_map(|w| w.rootViewController())?;
+        while let Some(next) = vc.presentedViewController() {
+            vc = next;
+        }
+        Some(vc)
+    }
+
+    pub const HAS_SHARE: bool = true;
+    pub fn share(_title: &str, text: &str) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let Some(vc) = top(mtm) else { return };
+        let item: Retained<AnyObject> = NSString::from_str(text).into();
+        let items = NSArray::from_retained_slice(&[item]);
+        let sheet = unsafe { UIActivityViewController::initWithActivityItems_applicationActivities(UIActivityViewController::alloc(mtm), &items, None) };
+        // An iPad shows this as a bubble and insists on knowing where from
+        if let (Some(p), Some(v)) = (sheet.popoverPresentationController(), vc.view()) {
+            let b = v.bounds();
+            p.setSourceView(Some(&v));
+            p.setSourceRect(NSRect::new(NSPoint::new(b.size.width / 2.0, b.size.height - 120.0), NSSize::new(1.0, 1.0)));
+        }
+        vc.presentViewController_animated_completion(&sheet, true, None);
+    }
+
+    /// Asks the first time, and says whether recording can start now.
+    #[allow(deprecated)]
+    pub fn mic_allowed() -> bool {
+        unsafe {
+            let s = AVAudioSession::sharedInstance();
+            if s.recordPermission() == AVAudioSessionRecordPermission::Granted {
+                return true;
+            }
+            s.requestRecordPermission(&RcBlock::new(|_: Bool| {}));
+            false
+        }
+    }
+
+    pub fn sound_for(what: Sound) {
+        unsafe {
+            let s = AVAudioSession::sharedInstance();
+            let (cat, opts) = match what {
+                Sound::Clicks => (AVAudioSessionCategoryAmbient, AVAudioSessionCategoryOptions::MixWithOthers),
+                Sound::Tape => (AVAudioSessionCategoryPlayback, AVAudioSessionCategoryOptions::empty()),
+                Sound::Record => (AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryOptions::DefaultToSpeaker | AVAudioSessionCategoryOptions::AllowBluetoothA2DP),
+            };
+            let Some(cat) = cat else { return };
+            if let Err(e) = s.setCategory_withOptions_error(cat, opts).and_then(|_| s.setActive_error(true)) {
+                eprintln!("audio session: {e}");
+            }
+        }
+    }
+
+    pub fn keep_awake(on: bool) {
+        if let Some(mtm) = MainThreadMarker::new() {
+            UIApplication::sharedApplication(mtm).setIdleTimerDisabled(on);
+        }
+    }
+    pub fn secure(_: bool) {}
+
+    /// Called a few times a second. iOS freezes an app that is out of sight, so a gap means it was away.
+    pub fn away_for() -> Option<i64> {
+        static LAST: AtomicI64 = AtomicI64::new(0);
+        let now = crate::model::now();
+        let gap = now - LAST.swap(now, Ordering::Relaxed);
+        (gap >= 3 && gap < now).then_some(gap)
+    }
+    pub const TOUCH: bool = true;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 mod desktop {
     use std::path::PathBuf;
 

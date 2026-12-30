@@ -13,7 +13,9 @@ Narrow windows get the phone layout, wide ones get the desktop layout. Settings 
 
 ## Download
 
-The [latest release](../../releases/tag/latest) has a `.deb`, an Android `.apk` (64-bit ARM, Android 8 or newer) and the web version as a zip.
+The [latest release](../../releases/tag/latest) has a `.deb`, an Android `.apk` (64-bit ARM, Android 8 or newer), an iOS `.ipa` (iOS 15 or newer) and the web version as a zip.
+
+The `.ipa` has no Apple signature. Install it with TrollStore, on a jailbroken phone with AppSync Unified, or with a tool that signs it for you such as AltStore or Sideloadly.
 
 ## Build
 
@@ -22,9 +24,10 @@ The [latest release](../../releases/tag/latest) has a `.deb`, an Android `.apk` 
 | Any desktop | `cargo run --release` | Rust; on Linux also `libasound2-dev libfontconfig-dev` |
 | Debian and Ubuntu | `tools/build_deb.sh` | the same |
 | Android | `tools/build_apk.sh` | cargo-ndk, Android SDK 36, NDK 30, a JDK |
+| iOS | `tools/build_ios.sh` | a Mac with Xcode, or the iOS workflow on GitHub |
 | Web | `tools/build_web.sh` | the `wasm32-unknown-unknown` target |
 
-Linux, Android and web are tested. Windows, macOS and iOS use the same code but have not been built yet.
+Linux, Android and web are tested. The iOS version is built on GitHub and only started in the simulator there, not tried on a real iPhone. Windows and macOS use the same code but have not been built yet.
 
 ## Keys
 

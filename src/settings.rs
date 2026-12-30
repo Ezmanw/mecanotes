@@ -30,8 +30,9 @@ pub struct Section {
     pub items: Vec<Def>,
 }
 
-const PHONE: bool = cfg!(target_os = "android");
-const BUZZES: bool = cfg!(any(target_os = "android", target_arch = "wasm32"));
+const ANDROID: bool = cfg!(target_os = "android");
+const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+const BUZZES: bool = cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32"));
 
 fn d(key: &'static str, label: &'static str, hint: &'static str, kind: Kind) -> Def {
     Def { key, label, hint, kind }
@@ -44,7 +45,7 @@ pub fn all() -> Vec<Section> {
         s("Look", '\u{e40a}', 0.0, vec![
             Some(d("hue", "Colour", "Turn the dial", Dial(14.0))),
             Some(d("mode", "Theme", "", Pick("Auto", &["Auto", "Light", "Dark"]))),
-            on(!PHONE, d("layout", "Layout", "Auto changes with the window width", Pick("Auto", &["Auto", "Phone", "Desktop"]))),
+            on(!ANDROID, d("layout", "Layout", "Auto changes with the window width", Pick("Auto", &["Auto", "Phone", "Desktop"]))),
             Some(d("fs", "Text size", "", Range(100.0, 85.0, 130.0, 5.0, "%"))),
             Some(d("bold", "Heavier text", "", Toggle(false))),
             Some(d("rr", "Corner roundness", "", Range(100.0, 20.0, 140.0, 10.0, "%"))),
@@ -108,7 +109,7 @@ pub fn all() -> Vec<Section> {
         s("Privacy", '\u{e899}', 320.0, vec![
             Some(d("pin", "PIN lock", "Asks when the app opens. It hides your notes but doesn't encrypt them", Button("Set a PIN"))),
             on(PHONE, d("lockt", "Lock after", "Once you leave the app", Pick("1 min", &["Now", "1 min", "5 min"]))),
-            on(PHONE, d("secure", "Hide from screenshots", "Also blanks the recent apps view", Toggle(false))),
+            on(ANDROID, d("secure", "Hide from screenshots", "Also blanks the recent apps view", Toggle(false))),
         ]),
         s("Handy extras", '\u{ea0b}', 60.0, vec![
             Some(d("start", "Open on", "", Pick("Notes", &["Notes", "Record", "Lists", "Shared"]))),

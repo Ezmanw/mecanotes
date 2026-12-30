@@ -1,7 +1,7 @@
 //! Ties the saved state to the window: every tap arrives in `act`, every frame in `frame`.
 use crate::audio::{self, Audio, Shaper};
 use crate::model::*;
-use crate::platform::{self, mic::Mic};
+use crate::platform::{self, Sound, mic::Mic};
 use crate::settings::{self, Kind, Settings};
 use crate::shapes;
 use crate::ui::{App as Ui, ListRow, Main, NoteCard, Person as UiPerson, SetGroup, Setting, ShareRow};
@@ -194,6 +194,7 @@ fn pin_hash(p: &str) -> String {
 }
 
 pub fn start() -> Result<(), slint::PlatformError> {
+    platform::sound_for(Sound::Clicks);
     let win = Main::new()?;
     let st: State = match platform::load(SAVE) {
         Some(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
@@ -1092,10 +1093,12 @@ impl App {
         }
         self.stop_tape();
         self.fx("lock");
+        platform::sound_for(Sound::Record);
         let mic = match Mic::open() {
             Ok(m) => m,
             Err(e) => {
                 eprintln!("microphone: {e}");
+                platform::sound_for(Sound::Clicks);
                 self.hint("Can't reach the microphone");
                 return;
             }
@@ -1121,9 +1124,11 @@ impl App {
         self.wake();
     }
     fn pause_rec(&mut self) {
+        if self.rec.mic.take().is_some() {
+            platform::sound_for(Sound::Clicks);
+        }
         self.rec.on = false;
         self.rec.count = 0;
-        self.rec.mic = None;
         if let Some(s) = &mut self.rec.sink {
             s.flush();
         }
@@ -1307,6 +1312,7 @@ impl App {
     }
     fn roll(&mut self, d: Arc<Vec<i16>>, rate: u32) {
         let speed = self.num("rate") / 100.0;
+        platform::sound_for(Sound::Tape);
         let ok = self.audio.play(d, rate, self.paused_at, speed);
         if !ok && std::env::var_os("MECANOTES_SILENT").is_none() {
             self.audio.stop();
@@ -1322,6 +1328,9 @@ impl App {
     }
     fn stop_tape_at(&mut self, p: f32) {
         self.audio.stop();
+        if self.playing {
+            platform::sound_for(Sound::Clicks);
+        }
         self.playing = false;
         self.ui(|u| {
             u.set_playing(false);
