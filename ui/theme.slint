@@ -1,0 +1,152 @@
+import { Icons } from "icons.slint";
+import "../assets/fonts/MecanoSans-500.ttf";
+import "../assets/fonts/MecanoSans-700.ttf";
+import "../assets/fonts/MecanoSans-850.ttf";
+import "../assets/fonts/MecanoIcons.ttf";
+import "../assets/fonts/MecanoIconsFill.ttf";
+export { Icons }
+
+export struct NoteCard { id: int, title: string, body: string, when: string, hue: float, pinned: bool, voice: bool, wave: [float] }
+export struct ListRow { id: int, text: string, done: bool, pos: int }
+export struct Setting { key: string, label: string, hint: string, kind: string, on: bool, num: float, lo: float, hi: float, step: float, unit: string, opts: [string], sel: string }
+export struct SetGroup { name: string, icon: string, hue: float, open: bool, items: [Setting] }
+export struct Person { id: int, name: string, initial: string, hue: float, family: bool, sub: string, on: bool }
+export struct ShareRow { id: int, title: string, sub: string }
+
+// Everything the Rust side fills in, and the callbacks it answers.
+export global App {
+    // act(name, number, text) runs one action. fx(name) only clicks and buzzes.
+    callback act(string, int, string);
+    callback fx(string);
+    callback frame();
+    callback resized(length, bool);
+    callback dial(string, float, float);
+    callback set-num(string, float);
+    callback edited(string, string);
+
+    // look
+    in property <float> hue: 14;
+    in property <int> mode: 0;
+    in property <float> fs: 1;
+    in property <float> rr: 1;
+    in property <int> bounce: 2;
+    in property <float> speed: 1;
+    in property <bool> still: false;
+    in property <bool> bold: false;
+    in property <bool> left-handed: false;
+    in property <bool> strike: true;
+    in property <int> layout: 0;
+    in property <bool> touch: false;
+
+    // motion, updated every frame while something turns
+    in property <bool> running: true;
+    in property <float> t;
+    in property <float> kick;
+    in property <float> reel;
+    in property <float> side-x;
+    in property <float> side-p;
+    in property <bool> side-open;
+
+    // shapes, as path commands
+    in property <string> cookie9; in property <string> cookie12; in property <string> cookie6; in property <string> clover;
+    in property <string> gear18; in property <string> gear12; in property <string> gear8; in property <string> cog; in property <string> hub; in property <string> rack;
+
+    // notes
+    in-out property <int> tab: 0;
+    in property <[[NoteCard]]> columns;
+    in property <int> note-count;
+    in property <int> shown-count;
+    in property <int> filter: 0;
+    in property <bool> searching;
+    in property <bool> menu;
+    in property <float> rx; in property <float> ry; in property <float> rw; in property <float> rh;
+
+    // editor
+    in property <bool> ed-open;
+    in property <int> ed-id: -1;
+    in property <float> ed-hue;
+    in property <bool> ed-pin;
+    in property <bool> ed-voice;
+    in property <string> ed-count;
+    in property <string> ed-unit;
+    in-out property <string> ed-title;
+    in-out property <string> ed-body;
+    in property <[float]> ed-wave;
+    in property <[float]> ed-marks;
+    in property <float> ed-prog;
+    in property <bool> playing;
+    in property <string> ed-time;
+
+    // recorder
+    in property <bool> rec;
+    in property <float> rec-t;
+    in property <string> clock: "0:00.0";
+    in property <string> rec-hint: "Tap to record";
+    in property <int> marks;
+    in property <[float]> wave;
+
+    // lists
+    in property <[string]> list-names;
+    in property <int> list-cur;
+    in property <string> list-title;
+    in property <[ListRow]> rows;
+    in property <int> rows-shown;
+    in property <int> done;
+    in property <int> total;
+    in property <bool> list-edit;
+    in property <int> jump;
+    in property <bool> jump-top;
+
+    // sharing
+    in property <[Person]> people;
+    in property <[ShareRow]> shares;
+    in property <bool> sheet;
+    in property <string> sheet-title;
+    in property <int> sheet-list;
+    in property <bool> sheet-edit: true;
+    in property <int> sheet-n;
+    in property <bool> has-share-sheet;
+
+    // settings, snackbar, lock
+    in property <[SetGroup]> groups;
+    in property <string> snack;
+    in property <bool> snack-up;
+    in property <bool> snack-undo;
+    in property <bool> locked;
+    in property <string> pin-msg;
+    in property <int> pin-n;
+}
+
+export global Theme {
+    in-out property <bool> sys-dark;
+    in-out property <length> kb: 0px;
+    out property <bool> dark: App.mode == 2 || (App.mode == 0 && sys-dark);
+    out property <angle> h: App.hue * 1deg;
+    out property <color> pri: dark ? oklch(0.81, 0.12, h) : oklch(0.5, 0.19, h);
+    out property <color> on-pri: dark ? oklch(0.24, 0.09, h) : #fff;
+    out property <color> pc: dark ? oklch(0.38, 0.11, h) : oklch(0.89, 0.075, h);
+    out property <color> on-pc: dark ? oklch(0.94, 0.04, h) : oklch(0.28, 0.1, h);
+    out property <color> tc: dark ? oklch(0.79, 0.13, h + 80deg) : oklch(0.9, 0.13, h + 80deg);
+    out property <color> on-tc: oklch(0.27, 0.06, h + 80deg);
+    out property <color> s0: dark ? oklch(0.17, 0.014, h) : oklch(0.985, 0.007, h);
+    out property <color> s1: dark ? oklch(0.215, 0.018, h) : oklch(0.957, 0.014, h);
+    out property <color> s2: dark ? oklch(0.265, 0.022, h) : oklch(0.925, 0.022, h);
+    out property <color> s3: dark ? oklch(0.33, 0.026, h) : oklch(0.885, 0.028, h);
+    out property <color> ink: dark ? oklch(0.94, 0.01, h) : oklch(0.2, 0.025, h);
+    out property <color> dim: dark ? oklch(0.78, 0.02, h) : oklch(0.44, 0.03, h);
+    out property <color> tape: oklch(0.22, 0.04, h);
+    // A tinted card of any hue (absolute degrees) and its text
+    public pure function card(k: float) -> color { return dark ? oklch(0.34, 0.062, k * 1deg) : oklch(0.915, 0.062, k * 1deg); }
+    public pure function on-card(k: float) -> color { return dark ? oklch(0.95, 0.03, k * 1deg) : oklch(0.25, 0.06, k * 1deg); }
+    public pure function page(k: float) -> color { return dark ? oklch(0.25, 0.045, k * 1deg) : oklch(0.945, 0.045, k * 1deg); }
+    public pure function page2(k: float) -> color { return dark ? oklch(0.34, 0.06, k * 1deg) : oklch(0.89, 0.07, k * 1deg); }
+    public pure function dot(k: float) -> color { return dark ? oklch(0.45, 0.1, k * 1deg) : oklch(0.85, 0.1, k * 1deg); }
+    public pure function on-dot(k: float) -> color { return dark ? oklch(0.96, 0.03, k * 1deg) : oklch(0.27, 0.08, k * 1deg); }
+
+    out property <int> w: App.bold ? 700 : 500;
+    out property <int> wb: App.bold ? 900 : 700;
+    out property <float> fs: App.fs;
+    out property <duration> d: App.still ? 1ms : 480ms / App.speed;
+    out property <duration> q: App.still ? 1ms : 200ms / App.speed;
+    out property <easing> e: App.bounce == 0 ? spring(0) : App.bounce == 1 ? spring(0.15) : App.bounce == 2 ? spring(0.32) : App.bounce == 3 ? spring(0.45) : App.bounce == 4 ? spring(0.58) : spring(0.7);
+}

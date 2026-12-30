@@ -1,0 +1,345 @@
+import { App, Theme, Icons } from "theme.slint";
+import { SetGroup, Setting } from "theme.slint";
+
+export component T inherits Text {
+    color: Theme.ink;
+    font-size: 16px * Theme.fs;
+    font-weight: Theme.w;
+}
+
+export component Icon inherits Text {
+    in property <bool> fill;
+    in property <length> size: 26px;
+    font-family: fill ? "Mecano Icons Fill" : "Mecano Icons";
+    font-size: size;
+    font-weight: 500;
+    width: size;
+    height: size;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    color: Theme.ink;
+    accessible-role: none;
+}
+
+// A shape that never quite stops: `speed` degrees a second, plus whatever shove the last tap gave.
+export component Spinner inherits Rectangle {
+    in property <string> shape;
+    in property <color> colour: Theme.tc;
+    in property <float> speed: 14;
+    in property <angle> turn: (App.t * speed + (speed < 0 ? -App.kick : App.kick)) * 1deg;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.shape;
+        fill: root.colour;
+        fill-rule: evenodd;
+        transform-rotation: root.turn;
+    }
+    @children
+}
+
+// Every button: springs in when pressed, squares its corners, works from the keyboard.
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <length> r: min(self.height, self.width) / 2;
+    in property <length> r-down: 14px;
+    in property <float> dip: 0.94;
+    out property <bool> down: ta.pressed || fs.held;
+    out property <length> ax: ta.absolute-position.x;
+    out property <length> ay: ta.absolute-position.y;
+    callback clicked();
+    border-radius: down ? r-down : r;
+    transform-scale: down ? dip : 1;
+    animate border-radius, transform-scale { duration: Theme.d; easing: Theme.e; }
+    animate background { duration: Theme.q; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        property <bool> held;
+        enabled: root.enabled;
+        focus-on-click: false;
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) {
+                if (!e.repeat) { self.held = true; }
+                return accept;
+            }
+            reject
+        }
+        key-released(e) => {
+            if (self.held && (e.text == Key.Return || e.text == Key.Space)) { self.held = false; root.clicked(); return accept; }
+            reject
+        }
+        changed has-focus => { if (!self.has-focus) { self.held = false; } }
+    }
+    @children
+    if fs.has-focus: Rectangle {
+        x: -4px; y: -4px;
+        width: root.width + 8px; height: root.height + 8px;
+        border-radius: root.border-radius + 4px;
+        border-width: 3px;
+        border-color: Theme.pri;
+    }
+}
+
+export component IconButton inherits Press {
+    in property <string> icon;
+    in property <bool> on;
+    in property <bool> solid;
+    in property <color> bg: Theme.s2;
+    in property <color> fg: Theme.ink;
+    in property <length> isize: 26px;
+    width: 56px;
+    height: 56px;
+    background: on ? Theme.pri : bg;
+    r: on ? 18px : self.height / 2;
+    Icon { text: root.icon; size: root.isize; fill: root.on || root.solid; color: root.on ? Theme.on-pri : root.fg; }
+}
+
+export component Btn inherits Press {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> bg: Theme.pri;
+    in property <color> fg: Theme.on-pri;
+    in property <float> size: 1;
+    label: text;
+    min-height: 56px;
+    background: bg;
+    opacity: root.enabled ? 1 : 0.4;
+    dip: 0.96;
+    min-width: lay.min-width;
+    preferred-width: lay.preferred-width;
+    lay := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 18px;
+        padding-right: 18px;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { text: root.icon; color: root.fg; } }
+        if root.text != "": T { text: root.text; color: root.fg; font-weight: Theme.wb; font-size: 16px * Theme.fs * root.size; vertical-alignment: center; }
+    }
+}
+
+// Connected button group. The chosen one turns into a pill and pushes its neighbours.
+export component Seg inherits HorizontalLayout {
+    in property <[string]> opts;
+    in property <string> sel;
+    in property <int> sel-i: -1;
+    in property <color> bg: Theme.s2;
+    in property <length> h: 52px;
+    in property <float> size: 1;
+    callback picked(int, string);
+    spacing: 4px;
+    height: h;
+    for o[i] in opts: b := Press {
+        property <bool> on: root.sel-i >= 0 ? root.sel-i == i : root.sel == o;
+        label: o;
+        dip: 1;
+        preferred-width: 0px;
+        min-width: 0px;
+        horizontal-stretch: self.down ? 1.55 : on ? 1.25 : 1;
+        animate horizontal-stretch { duration: Theme.d; easing: Theme.e; }
+        r: on ? root.h / 2 : 12px;
+        r-down: 18px;
+        border-top-left-radius: i == 0 && !self.down ? root.h / 2 : self.border-radius;
+        border-bottom-left-radius: i == 0 && !self.down ? root.h / 2 : self.border-radius;
+        border-top-right-radius: i == root.opts.length - 1 && !self.down ? root.h / 2 : self.border-radius;
+        border-bottom-right-radius: i == root.opts.length - 1 && !self.down ? root.h / 2 : self.border-radius;
+        background: on ? Theme.pri : root.bg;
+        clicked => { root.picked(i, o); }
+        T { x: 4px; width: parent.width - 8px; height: 100%; text: o; horizontal-alignment: center; vertical-alignment: center; overflow: elide; font-weight: Theme.wb; font-size: 15px * Theme.fs * root.size; color: on ? Theme.on-pri : Theme.ink; }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> hint;
+    in property <color> bg: Theme.s2;
+    in property <float> size: 1;
+    callback changed-text(string);
+    callback accepted(string);
+    public function grab() { ti.focus(); }
+    public function drop() { ti.clear-focus(); }
+    height: 56px;
+    border-radius: ti.has-focus ? 18px : 28px;
+    animate border-radius { duration: Theme.d; easing: Theme.e; }
+    background: bg;
+    border-width: ti.has-focus ? 3px : 0px;
+    border-color: Theme.pri;
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { ti.focus(); } }
+    Rectangle {
+        x: 20px; width: parent.width - 40px; clip: true;
+        if ti.text == "": T { x: 0; width: 100%; height: 100%; vertical-alignment: center; text: root.hint; color: Theme.dim; font-size: ti.font-size; overflow: elide; }
+        ti := TextInput {
+            width: 100%;
+            height: 100%;
+            vertical-alignment: center;
+            font-size: 16px * Theme.fs * root.size;
+            font-weight: Theme.w;
+            color: Theme.ink;
+            selection-background-color: Theme.pri;
+            selection-foreground-color: Theme.on-pri;
+            single-line: true;
+            accessible-role: text-input;
+            accessible-label: root.hint;
+            edited => { root.changed-text(self.text); }
+            accepted => { root.accepted(self.text); }
+        }
+    }
+}
+
+export component Dot inherits Rectangle {
+    in property <string> text;
+    in property <float> hue;
+    in property <length> size: 44px;
+    width: size; height: size; border-radius: size / 2;
+    background: Theme.dot(hue);
+    T { text: root.text; color: Theme.on-dot(root.hue); font-weight: 900; font-size: root.size * 0.38; }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> down;
+    width: 66px; height: 38px; border-radius: 19px;
+    background: on ? Theme.pri : Theme.s3;
+    animate background { duration: Theme.q; }
+    Rectangle {
+        property <length> d: root.on ? 30px : root.down ? 28px : 22px;
+        width: d + (root.down ? 8px : 0px); height: d; border-radius: d / 2;
+        x: root.on ? root.width - self.width - 4px : 8px;
+        y: (parent.height - self.height) / 2;
+        background: root.on ? Theme.on-pri : Theme.dim;
+        animate x, width, height, border-radius { duration: Theme.d; easing: Theme.e; }
+    }
+}
+
+component Slide inherits Rectangle {
+    in property <float> v; in property <float> lo; in property <float> hi; in property <float> step;
+    callback moved(float);
+    callback let-go();
+    property <length> pos: (v - lo) / (hi - lo) * (self.width - 6px);
+    height: 52px;
+    accessible-role: slider;
+    accessible-value: v;
+    accessible-value-minimum: lo; accessible-value-maximum: hi; accessible-value-step: step;
+    accessible-action-increment => { root.moved(min(root.hi, root.v + root.step)); }
+    accessible-action-decrement => { root.moved(max(root.lo, root.v - root.step)); }
+    Rectangle { x: 0; y: 8px; height: 36px; width: max(0px, root.pos - 5px); border-radius: 14px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: Theme.pri; }
+    Rectangle { x: root.pos + 11px; y: 8px; height: 36px; width: max(0px, root.width - self.x); border-radius: 14px; border-top-left-radius: 4px; border-bottom-left-radius: 4px; background: Theme.s3; }
+    Rectangle { x: root.pos; y: (parent.height - self.height) / 2; width: 6px; height: ta.pressed ? 40px : 52px; border-radius: 3px; background: Theme.pri; animate height { duration: Theme.d; easing: Theme.e; } }
+    ta := TouchArea {
+        mouse-cursor: ew-resize;
+        function go() {
+            root.moved(clamp(round((root.lo + (self.mouse-x - 3px) / (root.width - 6px) * (root.hi - root.lo)) / root.step) * root.step, root.lo, root.hi));
+        }
+        moved => { self.go(); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.go(); } else if (e.kind == PointerEventKind.up) { root.let-go(); } }
+    }
+}
+
+component Dial inherits Rectangle {
+    height: 214px;
+    Rectangle {
+        width: 196px; height: 196px; border-radius: 98px;
+        background: @conic-gradient(oklch(0.72, 0.15, 0deg) 0deg, oklch(0.72, 0.15, 30deg) 30deg, oklch(0.72, 0.15, 60deg) 60deg, oklch(0.72, 0.15, 90deg) 90deg, oklch(0.72, 0.15, 120deg) 120deg, oklch(0.72, 0.15, 150deg) 150deg, oklch(0.72, 0.15, 180deg) 180deg, oklch(0.72, 0.15, 210deg) 210deg, oklch(0.72, 0.15, 240deg) 240deg, oklch(0.72, 0.15, 270deg) 270deg, oklch(0.72, 0.15, 300deg) 300deg, oklch(0.72, 0.15, 330deg) 330deg, oklch(0.72, 0.15, 360deg) 360deg);
+        Rectangle {
+            width: 158px; height: 158px;
+            transform-rotation: App.hue * 1deg;
+            transform-scale: ta.pressed ? 0.95 : 1;
+            animate transform-scale { duration: Theme.d; easing: Theme.e; }
+            Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; commands: App.gear18; fill: Theme.s0; }
+            Rectangle { y: 16px; width: 10px; height: 32px; border-radius: 5px; background: Theme.pri; }
+        }
+        ta := TouchArea {
+            mouse-cursor: grab;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { App.dial("down", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
+                else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { App.dial("up", 0, 0); }
+            }
+            moved => { App.dial("move", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
+        }
+    }
+}
+
+component SettingRow inherits VerticalLayout {
+    in property <Setting> s;
+    padding-left: 16px; padding-right: 16px;
+    if s.kind == "toggle": Rectangle {
+        min-height: 64px;
+        accessible-role: switch;
+        accessible-label: s.label;
+        accessible-checkable: true;
+        accessible-checked: s.on;
+        accessible-action-default => { App.act("tog", 0, s.key); }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { App.act("tog", 0, s.key); } }
+        HorizontalLayout {
+            spacing: 12px; padding-top: 9px; padding-bottom: 9px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                T { text: s.label; font-weight: Theme.wb; wrap: word-wrap; }
+                if s.hint != "": T { text: s.hint; font-size: 13.5px * Theme.fs; color: Theme.dim; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: center; Switch { on: s.on; down: ta.pressed; } }
+        }
+    }
+    if s.kind != "toggle": VerticalLayout {
+        padding-top: 9px; padding-bottom: 9px; spacing: 2px;
+        HorizontalLayout {
+            T { text: s.label; font-weight: Theme.wb; horizontal-stretch: 1; }
+            if s.kind == "range": T { text: round(s.num) + s.unit; }
+        }
+        if s.hint != "": T { text: s.hint; font-size: 13.5px * Theme.fs; color: Theme.dim; wrap: word-wrap; }
+        if s.kind == "range": Slide { v: s.num; lo: s.lo; hi: s.hi; step: s.step; moved(v) => { App.set-num(s.key, v); } let-go => { App.fx("tap"); } }
+        if s.kind == "seg": VerticalLayout { padding-top: 6px; Seg { h: 48px; size: 0.92; bg: Theme.s0; opts: s.opts; sel: s.sel; picked(i, o) => { App.act("pick:" + s.key, i, o); } } }
+        if s.kind == "button": VerticalLayout { padding-top: 6px; Btn { text: s.sel; bg: Theme.s3; fg: Theme.ink; clicked => { App.act("btn", 0, s.key); } } }
+        if s.kind == "dial": Dial { }
+        if s.kind == "paste": VerticalLayout { padding-top: 6px; Field { bg: Theme.s0; hint: s.sel; changed-text(v) => { App.edited("backup", v); } } }
+    }
+}
+
+export component Group inherits Rectangle {
+    in property <SetGroup> g;
+    border-radius: 26px * App.rr;
+    background: Theme.s2;
+    clip: true;
+    height: head.height + (g.open ? body.preferred-height + 8px : 0px);
+    animate height { duration: Theme.d; easing: spring(0); }
+    head := TouchArea {
+        y: 0; height: 72px; mouse-cursor: pointer;
+        accessible-role: button; accessible-label: g.name; accessible-expandable: true; accessible-expanded: g.open;
+        clicked => { App.act("grp", 0, g.name); }
+        HorizontalLayout {
+            padding: 13px; spacing: 14px;
+            Rectangle {
+                width: 46px; border-radius: g.open ? 23px : head.pressed ? 23px : 16px;
+                background: Theme.dot(g.hue);
+                transform-scale: head.pressed ? 0.86 : 1;
+                animate border-radius, transform-scale { duration: Theme.d; easing: Theme.e; }
+                Icon { text: g.icon; color: Theme.on-dot(g.hue); transform-rotation: g.open ? 360deg : 0deg; animate transform-rotation { duration: Theme.d * 1.4; easing: Theme.e; } }
+            }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                T { text: g.name; font-size: 17.5px * Theme.fs; font-weight: Theme.wb; }
+                T { text: g.items.length + (g.items.length == 1 ? " setting" : " settings"); font-size: 13px * Theme.fs; color: Theme.dim; }
+            }
+            Icon { height: 46px; text: Icons.expand-more; transform-rotation: g.open ? 180deg : 0deg; animate transform-rotation { duration: Theme.d; easing: Theme.e; } }
+        }
+    }
+    body := VerticalLayout {
+        y: head.height; height: self.preferred-height;
+        visible: root.height > head.height + 1px;
+        opacity: g.open ? 1 : 0;
+        animate opacity { duration: Theme.q; }
+        for s in g.items: SettingRow { s: s; }
+    }
+}

@@ -1,0 +1,528 @@
+import { App, Theme, Icons, NoteCard, ListRow, Person } from "theme.slint";
+import { T, Icon, Spinner, Press, IconButton, Btn, Seg, Field, Dot } from "widgets.slint";
+
+component Wave inherits HorizontalLayout {
+    in property <[float]> v;
+    in property <color> colour;
+    in property <float> prog: 2;
+    in property <length> gap: 3px;
+    spacing: gap;
+    for x[i] in v: Rectangle {
+        horizontal-stretch: 1;
+        min-width: 1px;
+        Rectangle {
+            width: 100%; height: max(4px, parent.height * x); border-radius: min(self.width / 2, 3px);
+            background: root.colour;
+            opacity: (i + 0.5) / root.v.length < root.prog ? 1 : 0.35;
+        }
+    }
+}
+
+component Card inherits Press {
+    in property <NoteCard> n;
+    in property <int> i;
+    property <bool> shown;
+    label: n.title;
+    r: 28px * App.rr;
+    r-down: 44px * App.rr;
+    dip: 0.95;
+    background: Theme.card(n.hue);
+    opacity: shown ? 1 : 0;
+    transform-scale: !shown ? 0.8 : self.down ? 0.95 : 1;
+    animate opacity { duration: Theme.q; delay: App.still ? 0ms : min(i, 12) * 35ms; }
+    init => { shown = true; }
+    vertical-stretch: 0;
+    preferred-height: lay.preferred-height;
+    min-height: lay.min-height;
+    clicked => { App.act("open", n.id, (lay.absolute-position.x / 1px) + "," + (lay.absolute-position.y / 1px) + "," + (self.width / 1px) + "," + (self.height / 1px)); }
+    lay := VerticalLayout {
+        padding: 18px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            T { text: n.title; color: Theme.on-card(n.hue); font-size: 19px * Theme.fs; font-weight: Theme.wb; wrap: word-wrap; horizontal-stretch: 1; }
+            if n.pinned: Icon { size: 20px; fill: true; text: Icons.push-pin; color: Theme.on-card(n.hue); }
+        }
+        if n.voice: Wave { height: 44px; v: n.wave; colour: Theme.on-card(n.hue); }
+        if !n.voice && n.body != "": T { text: n.body; color: Theme.on-card(n.hue); font-size: 15.5px * Theme.fs; wrap: word-wrap; }
+        if n.when != "": T { text: n.when; color: Theme.on-card(n.hue); font-size: 13.5px * Theme.fs; font-weight: Theme.wb; }
+    }
+}
+
+component Empty inherits VerticalLayout {
+    in property <string> text;
+    in property <string> icon;
+    alignment: center;
+    spacing: 18px;
+    padding: 24px;
+    HorizontalLayout {
+        alignment: center;
+        Spinner { width: 168px; height: 168px; shape: App.clover; colour: Theme.pc; speed: 18; Icon { size: 64px; text: root.icon; color: Theme.on-pc; } }
+    }
+    T { text: root.text; color: Theme.dim; horizontal-alignment: center; wrap: word-wrap; font-size: 17px * Theme.fs; }
+}
+
+export component Notes inherits Flickable {
+    in property <length> pad-bottom;
+    in property <length> pad-top;
+    content-height: lay.preferred-height;
+    lay := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-left: 16px; padding-right: 16px; padding-top: root.pad-top; padding-bottom: root.pad-bottom;
+        HorizontalLayout {
+            height: 130px;
+            padding-left: 4px; padding-right: 4px; padding-bottom: 18px;
+            T { text: "Notes"; font-size: 52px * Theme.fs; font-weight: 900; vertical-alignment: center; horizontal-stretch: 1; }
+            Spinner {
+                width: 112px; shape: App.cookie12; speed: 20;
+                VerticalLayout {
+                    alignment: center;
+                    T { text: App.note-count; color: Theme.on-tc; font-size: 34px; font-weight: 900; horizontal-alignment: center; }
+                    T { text: App.note-count == 1 ? "note" : "notes"; color: Theme.on-tc; font-size: 13px; font-weight: Theme.wb; horizontal-alignment: center; }
+                }
+            }
+        }
+        Seg { opts: ["All", "Text", "Voice"]; sel-i: App.filter; picked(i, o) => { App.act("filter", i, ""); } }
+        Rectangle { height: 14px; }
+        if App.shown-count > 0: HorizontalLayout {
+            spacing: 10px;
+            for col[c] in App.columns: VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                horizontal-stretch: 1;
+                preferred-width: 0px; min-width: 0px;
+                for n[i] in col: Card { n: n; i: i * App.columns.length + c; }
+            }
+        }
+        if App.shown-count == 0: Empty {
+            icon: App.searching ? Icons.search : Icons.edit;
+            text: App.searching ? "Nothing matches that." : App.filter == 2 ? "No recordings yet." : "No notes yet.\nPress the big plus to start one.";
+        }
+    }
+}
+
+component Reel inherits Rectangle {
+    in property <float> full;
+    Rectangle { width: min(parent.width, parent.height) * root.full; height: self.width; border-radius: self.width / 2; background: Theme.tape; }
+    Spinner { width: min(parent.width, parent.height) * 0.62; height: self.width; shape: App.hub; colour: #fff; turn: App.reel * 1deg; }
+}
+
+export component Record inherits Rectangle {
+    in property <length> pad-bottom;
+    in property <length> pad-top;
+    VerticalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: root.pad-top; padding-bottom: root.pad-bottom;
+        Rectangle {
+            vertical-stretch: 1; min-height: 120px;
+            background: Theme.pri; border-radius: 44px * App.rr;
+            property <float> f: min(1, App.rec-t / 120);
+            VerticalLayout {
+                padding: 18px; spacing: 8px;
+                HorizontalLayout {
+                    vertical-stretch: 1; min-height: 0px; spacing: 24px;
+                    Reel { full: 1 - 0.28 * f; }
+                    Reel { full: 0.72 + 0.28 * f; }
+                }
+                T { text: App.clock; color: Theme.on-pri; horizontal-alignment: center; font-size: min(76px, root.width * 0.18, root.height * 0.12); font-weight: 900; }
+                Wave { height: min(56px, root.height * 0.1); gap: 2px; v: App.wave; colour: Theme.on-pri; }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 16px; padding-bottom: 6px; spacing: 12px; height: 150px;
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Btn { min-height: 84px; bg: Theme.s2; fg: Theme.ink; preferred-width: 0px; min-width: 0px; enabled: App.rec; icon: Icons.flag; text: App.marks > 0 ? App.marks + "" : "Mark"; clicked => { App.act("mark", 0, ""); } } }
+            Press {
+                width: 128px; height: 128px; label: App.rec ? "Pause" : "Record"; r: 64px; r-down: 64px; dip: 0.88;
+                clicked => { App.act("rec", 0, ""); }
+                Spinner { shape: App.cookie12; speed: 16; }
+                Rectangle {
+                    width: 46px; height: 46px; background: Theme.on-tc;
+                    border-radius: App.rec ? 12px : 23px;
+                    transform-rotation: App.rec ? 90deg : 0deg; transform-scale: App.rec ? 0.82 : 1;
+                    animate border-radius, transform-rotation, transform-scale { duration: Theme.d; easing: Theme.e; }
+                }
+            }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Btn { min-height: 84px; bg: Theme.s2; fg: Theme.ink; preferred-width: 0px; min-width: 0px; enabled: App.rec-t > 0; icon: Icons.check; text: "Save"; clicked => { App.act("save", 0, ""); } } }
+        }
+        T { text: App.rec-hint; color: Theme.dim; font-size: 14px * Theme.fs; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}
+
+component Row inherits Press {
+    in property <ListRow> r0;
+    in property <int> n;
+    r: 10px;
+    r-down: 28px;
+    dip: 0.97;
+    label: r0.text;
+    background: Theme.s1;
+    property <length> cap: 28px * App.rr;
+    border-top-left-radius: r0.pos == 0 && !self.down ? cap : self.border-radius;
+    border-top-right-radius: r0.pos == 0 && !self.down ? cap : self.border-radius;
+    border-bottom-left-radius: r0.pos == n - 1 && !self.down ? cap : self.border-radius;
+    border-bottom-right-radius: r0.pos == n - 1 && !self.down ? cap : self.border-radius;
+    enabled: !App.list-edit;
+    accessible-role: checkbox;
+    accessible-checked: r0.done;
+    clicked => { App.act("tick", r0.id, ""); }
+    HorizontalLayout {
+        padding-left: 14px; padding-right: App.list-edit ? 8px : 16px; spacing: 14px;
+        Rectangle {
+            width: 42px;
+            Rectangle {
+                width: 42px; height: 42px;
+                transform-rotation: r0.done ? 80deg : 0deg;
+                transform-scale: r0.done ? 1 : 0.92;
+                animate transform-rotation, transform-scale { duration: Theme.d; easing: Theme.e; }
+                Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; commands: App.cookie9; fill: r0.done ? Theme.pri : Theme.s3; animate fill { duration: Theme.q; } }
+            }
+            Icon { size: 28px; text: Icons.check; color: Theme.on-pri; transform-scale: r0.done ? 1 : 0; transform-rotation: r0.done ? 0deg : -90deg; animate transform-scale, transform-rotation { duration: Theme.d; easing: Theme.e; } }
+        }
+        if !App.list-edit: Rectangle {
+            horizontal-stretch: 1; clip: true;
+            t := T { x: 0; width: parent.width; height: 100%; vertical-alignment: center; text: r0.text; font-size: 17px * Theme.fs; wrap: word-wrap; overflow: elide; color: r0.done ? Theme.dim : Theme.ink; animate color { duration: Theme.q; } }
+            // The line that crosses it out, drawn left to right
+            m := T { visible: false; text: r0.text; font-size: t.font-size; }
+            if m.preferred-width <= parent.width: Rectangle { x: 0; height: 2px; background: Theme.dim; width: r0.done && App.strike ? m.preferred-width : 0px; animate width { duration: Theme.d; easing: ease-out; } }
+        }
+        if App.list-edit: VerticalLayout {
+            horizontal-stretch: 1; alignment: center;
+            Field { bg: Theme.s0; text: r0.text; changed-text(v) => { App.edited("item:" + r0.id, v); } }
+        }
+        if App.list-edit: VerticalLayout { alignment: center; IconButton { icon: Icons.delete; label: "Remove"; bg: Theme.s3; clicked => { App.act("rmitem", r0.id, ""); } } }
+    }
+}
+
+export component Lists inherits Rectangle {
+    in property <length> pad-bottom;
+    in property <length> pad-top;
+    in property <bool> wide;
+    property <length> rh: max(76px, 68px * Theme.fs);
+    property <length> foot: 84px;
+    if App.list-names.length == 0: VerticalLayout {
+        padding-bottom: root.pad-bottom; padding-left: 16px; padding-right: 16px;
+        alignment: center;
+        Empty { icon: Icons.checklist; text: "No lists yet.\nMake one for the shops, or anything else."; }
+        Btn { min-height: 72px; icon: Icons.add; text: "New list"; size: 1.1; clicked => { App.act("newlist", 0, ""); } }
+    }
+    if App.list-names.length > 0: HorizontalLayout {
+        padding-top: root.pad-top;
+        spacing: wide ? 16px : 0px;
+        padding-left: 16px; padding-right: 16px;
+        // Desktop: the lists down the side
+        if wide: Flickable {
+            width: 260px; content-height: names.preferred-height;
+            names := VerticalLayout {
+                width: 260px; alignment: start; spacing: 6px; padding-bottom: 20px;
+                T { text: "Lists"; font-size: 52px * Theme.fs; font-weight: 900; }
+                Rectangle { height: 10px; }
+                for l[i] in App.list-names: Btn { min-height: 64px; r: i == App.list-cur ? 32px : 16px; text: l; bg: i == App.list-cur ? Theme.pri : Theme.s2; fg: i == App.list-cur ? Theme.on-pri : Theme.ink; clicked => { App.act("list", i, ""); } }
+                Btn { min-height: 64px; r: 16px; icon: Icons.add; text: "New list"; bg: Theme.pc; fg: Theme.on-pc; clicked => { App.act("newlist", 0, ""); } }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if !wide: Flickable {
+                x: -16px; y: 0; width: parent.width + 32px; height: 56px;
+                content-width: max(self.width, tabs.preferred-width);
+                tabs := HorizontalLayout {
+                    alignment: start; spacing: 6px; padding-left: 16px; padding-right: 16px; height: 56px;
+                    for l[i] in App.list-names: Btn { r: i == App.list-cur ? 28px : 16px; text: l; bg: i == App.list-cur ? Theme.pri : Theme.s2; fg: i == App.list-cur ? Theme.on-pri : Theme.ink; clicked => { App.act("list", i, ""); } }
+                    IconButton { icon: Icons.add; label: "New list"; clicked => { App.act("newlist", 0, ""); } }
+                }
+            }
+            fl := Flickable {
+                y: wide ? 0px : 68px;
+                height: parent.height - self.y - root.foot - (Theme.kb > 0px ? Theme.kb + 12px : root.pad-bottom);
+                content-height: 192px + App.rows-shown * (root.rh + 4px) + 12px;
+                // Brings a newly added item into view
+                property <int> n: App.jump;
+                changed n => { self.content-y = App.jump-top ? 0px : min(0px, self.height - self.content-height); }
+                animate content-y { duration: Theme.q; }
+                Rectangle {
+                    y: 0; height: 180px; background: Theme.pc; border-radius: 36px * App.rr;
+                    HorizontalLayout {
+                        padding: 16px; spacing: 16px;
+                        Spinner {
+                            width: 148px; shape: App.gear18; speed: 9; colour: Theme.pri;
+                            T { text: App.done + "/" + App.total; color: Theme.on-pri; font-size: 30px; font-weight: 900; }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 12px; horizontal-stretch: 1;
+                            if !App.list-edit: T { text: App.list-title; color: Theme.on-pc; font-size: 27px * Theme.fs; font-weight: 900; wrap: word-wrap; overflow: elide; max-height: 76px * Theme.fs; }
+                            if App.list-edit: Field { bg: Theme.s0; text: App.list-title; changed-text(v) => { App.edited("list", v); } }
+                            HorizontalLayout {
+                                spacing: 8px; alignment: start;
+                                if !App.list-edit: Btn { icon: Icons.ios-share; text: "Share"; clicked => { App.act("share", App.list-cur, ""); } }
+                                if App.list-edit: Btn { icon: Icons.delete; text: "Delete"; clicked => { App.act("rmlist", 0, ""); } }
+                                IconButton { icon: App.list-edit ? Icons.check : Icons.edit; label: App.list-edit ? "Finish editing" : "Edit list"; bg: Theme.s0; clicked => { App.act("editlist", 0, ""); } }
+                            }
+                        }
+                    }
+                }
+                for r in App.rows: Row {
+                    property <bool> shown;
+                    init => { shown = true; }
+                    visible: r.pos >= 0;
+                    r0: r; n: App.rows-shown;
+                    x: shown ? 0px : 60px; width: parent.width;
+                    y: 192px + max(0, r.pos) * (root.rh + 4px); height: root.rh;
+                    opacity: shown ? 1 : 0;
+                    animate x, y { duration: Theme.d; easing: Theme.e; }
+                    animate opacity { duration: Theme.q; }
+                }
+            }
+            HorizontalLayout {
+                y: fl.y + fl.height; height: root.foot; padding-top: 10px; spacing: 8px;
+                add := Field { height: 72px; size: 1.08; hint: "Add something"; accepted(v) => { App.act("additem", 0, v); self.text = ""; } }
+                IconButton { width: 84px; height: 72px; r: 24px; isize: 38px; icon: Icons.add; label: "Add"; bg: Theme.pri; fg: Theme.on-pri; clicked => { App.act("additem", 0, add.text); add.text = ""; add.grab(); } }
+            }
+        }
+    }
+}
+
+export component Shared inherits Flickable {
+    in property <length> pad-bottom;
+    in property <length> pad-top;
+    in property <bool> wide;
+    property <bool> fam: true;
+    content-height: max(a.preferred-height, b.y + b.preferred-height);
+    a := VerticalLayout {
+        x: 16px; y: 0; width: wide ? root.width * 0.5 - 24px : root.width - 32px; height: self.preferred-height; alignment: start;
+        padding-top: root.pad-top;
+        spacing: 12px;
+        T { text: "Shared"; font-size: 52px * Theme.fs; font-weight: 900; }
+        orb := Rectangle {
+            height: wide ? 360px : 272px; border-radius: 44px * App.rr; background: Theme.tc; clip: true;
+            property <length> rad: wide ? 140px : 104px;
+            Rectangle { width: orb.rad * 2; height: self.width; border-radius: orb.rad; border-width: 3px; border-color: Theme.on-tc.with-alpha(0.3); }
+            Spinner {
+                width: 128px; height: 128px; shape: App.cookie6; colour: Theme.on-tc; speed: -14;
+                VerticalLayout { alignment: center; T { text: App.shares.length; color: Theme.tc; font-size: 30px; font-weight: 900; horizontal-alignment: center; } T { text: "shared"; color: Theme.tc; font-size: 15px; font-weight: Theme.wb; horizontal-alignment: center; } }
+            }
+            for p[i] in App.people: Dot {
+                property <angle> an: (App.t * 9 + App.kick * 0.5) * 1deg + 360deg * i / App.people.length;
+                size: App.people.length > 8 ? 44px : 58px; text: p.initial; hue: p.hue;
+                x: parent.width / 2 + orb.rad * sin(an) - self.width / 2; y: parent.height / 2 - orb.rad * cos(an) - self.height / 2;
+            }
+        }
+        Btn { min-height: 72px; r: 36px; size: 1.1; icon: Icons.ios-share; text: "Share a list"; enabled: App.list-names.length > 0; clicked => { App.act("share", App.list-cur, ""); } }
+        if App.shares.length > 0: T { text: "Lists you share"; font-size: 21px * Theme.fs; font-weight: Theme.wb; }
+        if App.shares.length > 0: VerticalLayout {
+            spacing: 4px;
+            for s[i] in App.shares: Press {
+                height: 76px * max(1, Theme.fs); r: 18px; r-down: 34px; dip: 0.97; background: Theme.s1; label: s.title;
+                clicked => { App.act("share", s.id, ""); }
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 14px;
+                    VerticalLayout { alignment: center; horizontal-stretch: 1; T { text: s.title; font-size: 17px * Theme.fs; font-weight: Theme.wb; overflow: elide; } T { text: s.sub; font-size: 14px * Theme.fs; color: Theme.dim; overflow: elide; } }
+                    VerticalLayout { alignment: center; Icon { text: Icons.chevron-right; } }
+                }
+            }
+        }
+    }
+    b := VerticalLayout {
+        x: wide ? root.width * 0.5 + 8px : 16px; y: wide ? 0px : a.preferred-height + 14px; width: wide ? root.width * 0.5 - 24px : root.width - 32px; height: self.preferred-height; alignment: start;
+        padding-top: wide ? root.pad-top + 76px : 0px; padding-bottom: Theme.kb > 0px ? Theme.kb + 20px : root.pad-bottom;
+        spacing: 4px;
+        T { text: "Family and friends"; font-size: 21px * Theme.fs; font-weight: Theme.wb; }
+        Rectangle { height: 6px; }
+        for p in App.people: Rectangle {
+            height: 72px * max(1, Theme.fs); border-radius: 18px; background: Theme.s1;
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 8px; spacing: 14px;
+                VerticalLayout { alignment: center; Dot { text: p.initial; hue: p.hue; } }
+                VerticalLayout { alignment: center; horizontal-stretch: 1; T { text: p.name; font-size: 17px * Theme.fs; font-weight: Theme.wb; overflow: elide; } T { text: p.sub; font-size: 14px * Theme.fs; color: Theme.dim; overflow: elide; } }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.close; label: "Remove " + p.name; bg: transparent; clicked => { App.act("rmperson", p.id, ""); } } }
+            }
+        }
+        Rectangle { height: 6px; }
+        Seg { opts: ["Family", "Friend"]; sel-i: root.fam ? 0 : 1; picked(i, o) => { root.fam = i == 0; App.fx("tap"); } }
+        Rectangle { height: 4px; }
+        HorizontalLayout {
+            spacing: 8px;
+            who := Field { height: 72px; size: 1.08; hint: "Add a name"; accepted(v) => { App.act("addperson", root.fam ? 1 : 0, v); self.text = ""; } }
+            IconButton { width: 84px; height: 72px; r: 24px; isize: 34px; icon: Icons.person-add; label: "Add person"; bg: Theme.pri; fg: Theme.on-pri; clicked => { App.act("addperson", root.fam ? 1 : 0, who.text); who.text = ""; } }
+        }
+    }
+}
+
+export component Editor inherits Rectangle {
+    in property <bool> wide;
+    in property <length> pad-top;
+    in property <length> pad-bottom;
+    public function grab() { title.focus(); }
+    public function grab-body() { body.focus(); }
+    property <color> ink: Theme.on-card(App.ed-hue);
+    property <color> tint: Theme.page2(App.ed-hue);
+    background: Theme.page(App.ed-hue);
+    animate background { duration: Theme.d; }
+    TouchArea { }
+    VerticalLayout {
+        padding-top: root.pad-top;
+        HorizontalLayout {
+            height: 80px; padding-left: 14px; padding-right: 14px;
+            VerticalLayout { alignment: center; IconButton { bg: root.tint; fg: root.ink; icon: wide ? Icons.close : Icons.arrow-back; label: "Back"; clicked => { App.act("close", 0, ""); } } }
+            Rectangle {
+                horizontal-stretch: 1;
+                Spinner {
+                    width: 76px; height: 76px; shape: App.cookie9; speed: 10; colour: root.tint;
+                    VerticalLayout { alignment: center; T { text: App.ed-count; color: root.ink; font-size: 20px; font-weight: 900; horizontal-alignment: center; } T { text: App.ed-unit; color: root.ink; font-size: 12px; font-weight: Theme.wb; horizontal-alignment: center; } }
+                }
+            }
+            VerticalLayout { alignment: center; IconButton { bg: root.tint; fg: root.ink; icon: Icons.check; label: "Done"; clicked => { App.act("close", 0, ""); } } }
+        }
+        HorizontalLayout {
+            padding-left: 24px; padding-right: 24px; padding-bottom: 8px;
+            Rectangle {
+                height: title.preferred-height + 12px;
+                if title.text == "": T { x: 0; height: 100%; vertical-alignment: center; text: "Title"; color: root.ink; opacity: 0.45; font-size: title.font-size; font-weight: 900; }
+                title := TextInput {
+                    width: 100%; height: 100%; vertical-alignment: center;
+                    text <=> App.ed-title; color: root.ink; font-size: 36px * Theme.fs; font-weight: 900; single-line: false; wrap: word-wrap;
+                    selection-background-color: root.ink; selection-foreground-color: root.background;
+                    accessible-role: text-input; accessible-label: "Title";
+                    edited => { App.edited("title", self.text); }
+                    key-pressed(e) => { if (e.text == Key.Return) { body.focus(); return accept; } reject }
+                }
+            }
+        }
+        if App.ed-voice: HorizontalLayout {
+            padding-left: 16px; padding-right: 16px; padding-bottom: 12px;
+            Rectangle {
+                height: 112px; border-radius: 32px; background: root.tint;
+                HorizontalLayout {
+                    padding: 14px; spacing: 14px;
+                    VerticalLayout { alignment: center; IconButton { width: 72px; height: 72px; isize: 40px; r: App.playing ? 24px : 36px; bg: Theme.pri; fg: Theme.on-pri; solid: true; icon: App.playing ? Icons.pause : Icons.play-arrow; label: App.playing ? "Pause" : "Play"; clicked => { App.act("play", 0, ""); } } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        wv := Rectangle {
+                            vertical-stretch: 1;
+                            Wave { v: App.ed-wave; colour: root.ink; prog: App.ed-prog; }
+                            for m in App.ed-marks: Rectangle { x: m * wv.width; y: 0; width: 4px; border-radius: 2px; height: 100%; background: Theme.pri; }
+                            TouchArea { mouse-cursor: pointer; clicked => { App.act("seek", self.mouse-x / self.width * 1000, ""); } }
+                        }
+                        T { text: App.ed-time; color: root.ink; font-size: 14px; font-weight: Theme.wb; }
+                    }
+                    VerticalLayout { alignment: center; Spinner { width: 72px; height: 72px; shape: App.hub; colour: root.ink; turn: App.reel * 1deg; } }
+                }
+            }
+        }
+        fl := Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, body.preferred-height + 24px);
+            TouchArea { mouse-cursor: MouseCursor.text; clicked => { body.focus(); } }
+            if body.text == "": T { x: 24px; y: 0; text: App.ed-voice ? "Add a note about it" : "Start typing"; color: root.ink; opacity: 0.45; font-size: body.font-size; }
+            body := TextInput {
+                x: 24px; y: 0; width: fl.width - 48px; height: max(fl.height, self.preferred-height);
+                text <=> App.ed-body; color: root.ink; font-size: 18px * Theme.fs; font-weight: Theme.w; single-line: false; wrap: word-wrap;
+                selection-background-color: root.ink; selection-foreground-color: root.background;
+                accessible-role: text-input; accessible-label: "Note";
+                edited => { App.edited("body", self.text); }
+                cursor-position-changed(p) => {
+                    if (p.y + fl.content-y < 0) { fl.content-y = -p.y; }
+                    else if (p.y + fl.content-y > fl.height - 34px * Theme.fs) { fl.content-y = min(0px, fl.height - 34px * Theme.fs - p.y); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: 14px; padding-bottom: Theme.kb > 0px ? Theme.kb + 10px : root.pad-bottom + 14px; spacing: 8px;
+            for a in [
+                { act: "pin", icon: Icons.push-pin, label: "Pin" }, { act: "tint", icon: Icons.palette, label: "Change colour" }, { act: "tolist", icon: Icons.checklist, label: "Turn into a list" },
+                { act: "sharenote", icon: Icons.ios-share, label: "Share" }, { act: "del", icon: Icons.delete, label: "Delete" }
+            ]: Press {
+                property <bool> on: a.act == "pin" && App.ed-pin;
+                height: 72px; r: on ? 36px : 24px; r-down: 16px; label: a.label;
+                horizontal-stretch: self.down ? 1.5 : 1; min-width: 0px; preferred-width: 0px;
+                animate horizontal-stretch { duration: Theme.d; easing: Theme.e; }
+                background: on ? root.ink : root.tint;
+                clicked => { App.act(a.act, 0, ""); }
+                Icon { text: a.icon; fill: on; size: 28px; color: on ? root.background : root.ink; transform-rotation: on ? -30deg : 0deg; animate transform-rotation { duration: Theme.d; easing: Theme.e; } }
+            }
+        }
+    }
+}
+
+export component ShareSheet inherits Rectangle {
+    in property <length> pad-bottom;
+    background: Theme.s1;
+    preferred-height: lay.preferred-height;
+    TouchArea { }
+    lay := VerticalLayout {
+        y: 0; height: self.preferred-height;
+        padding: 18px; padding-bottom: 18px + root.pad-bottom; spacing: 14px;
+        HorizontalLayout {
+            T { text: "Share " + App.sheet-title; font-size: 28px * Theme.fs; font-weight: 900; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Spinner { width: 64px; height: 64px; shape: App.clover; speed: 30; } }
+        }
+        if App.list-names.length > 1: Flickable {
+            height: 56px; content-width: max(self.width, tabs.preferred-width);
+            tabs := HorizontalLayout { alignment: start; spacing: 6px; for l[i] in App.list-names: Btn { r: i == App.sheet-list ? 28px : 16px; text: l; bg: i == App.sheet-list ? Theme.pri : Theme.s2; fg: i == App.sheet-list ? Theme.on-pri : Theme.ink; clicked => { App.act("shlist", i, ""); } } }
+        }
+        if App.people.length == 0: T { text: "Add family or friends on the Shared screen to keep track of who has this list. You can send it without."; color: Theme.dim; wrap: word-wrap; }
+        if App.people.length > 0: Flickable {
+            height: 116px; content-width: max(self.width, pl.preferred-width);
+            pl := HorizontalLayout {
+                alignment: start; spacing: 6px;
+                for p in App.people: Press {
+                    width: 92px; height: 116px; r: 28px; r-down: 40px; label: p.name; background: p.on ? Theme.pc : transparent;
+                    clicked => { App.act("who", p.id, ""); }
+                    VerticalLayout {
+                        alignment: center; spacing: 6px; padding: 4px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 58px; height: 58px; border-radius: p.on ? 20px : 29px; background: Theme.dot(p.hue); transform-rotation: p.on ? -8deg : 0deg;
+                                animate border-radius, transform-rotation { duration: Theme.d; easing: Theme.e; }
+                                if !p.on: T { text: p.initial; font-size: 22px; font-weight: 900; color: Theme.on-dot(p.hue); }
+                                if p.on: Icon { text: Icons.check; size: 30px; color: Theme.on-dot(p.hue); }
+                            }
+                        }
+                        T { text: p.name; horizontal-alignment: center; overflow: elide; font-size: 15px * Theme.fs; font-weight: Theme.wb; color: p.on ? Theme.on-pc : Theme.ink; }
+                    }
+                }
+            }
+        }
+        if App.people.length > 0: Seg { opts: ["Can edit", "View only"]; sel-i: App.sheet-edit ? 0 : 1; picked(i, o) => { App.act("perm", i, ""); } }
+        Btn { min-height: 72px; r: 36px; size: 1.1; icon: App.has-share-sheet ? Icons.ios-share : Icons.content-copy; text: App.has-share-sheet ? "Send the list" : "Save and copy the list"; clicked => { App.act("dosh", 0, ""); } }
+        if App.has-share-sheet: Btn { min-height: 72px; r: 36px; size: 1.1; bg: Theme.s3; fg: Theme.ink; icon: Icons.content-copy; text: "Copy as text"; clicked => { App.act("copylist", 0, ""); } }
+        T { text: "Sends a copy of the list as it is now."; color: Theme.dim; font-size: 14px * Theme.fs; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}
+
+export component Lock inherits Rectangle {
+    background: Theme.s0;
+    TouchArea { }
+    Rectangle {
+        VerticalLayout {
+            alignment: center; spacing: 16px;
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    width: min(150px, root.height * 0.2); height: self.width; shape: App.gear12; colour: Theme.tc; speed: 16;
+                }
+            }
+            T { text: App.pin-msg; horizontal-alignment: center; font-size: 22px * Theme.fs; font-weight: Theme.wb; }
+            HorizontalLayout {
+                alignment: center; spacing: 14px;
+                for i in 4: Rectangle { width: 20px; height: 20px; border-radius: 10px; background: i < App.pin-n ? Theme.pri : Theme.s3; transform-scale: i < App.pin-n ? 1.25 : 1; animate transform-scale { duration: Theme.d; easing: Theme.e; } animate background { duration: Theme.q; } }
+            }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    spacing: 10px;
+                    property <length> k: min(88px, (root.height - 360px) / 4);
+                    for r in [[1, 2, 3], [4, 5, 6], [7, 8, 9], [11, 0, 10]]: HorizontalLayout {
+                        spacing: 10px;
+                        for n in r: Press {
+                            width: max(50px, k); height: max(50px, k); r-down: 20px; background: n > 9 ? Theme.s1 : Theme.s2; label: n == 10 ? "Delete" : n == 11 ? "Cancel" : n;
+                            clicked => { App.act("pin-key", n, ""); }
+                            if n < 10: T { text: n; font-size: 30px; font-weight: 900; }
+                            if n > 9: Icon { text: n == 10 ? Icons.backspace : Icons.close; size: 28px; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

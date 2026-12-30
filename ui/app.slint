@@ -1,0 +1,299 @@
+import { Palette } from "std-widgets.slint";
+import { App, Theme, Icons } from "theme.slint";
+import { T, Icon, Spinner, Press, IconButton, Btn, Field, Group } from "widgets.slint";
+import { Notes, Record, Lists, Shared, Editor, ShareSheet, Lock } from "screens.slint";
+export { App }
+
+component Screen inherits Rectangle {
+    in property <int> i;
+    property <float> off: clamp(i - App.tab, -1, 1);
+    in property <length> travel: 110px;
+    // Slides in from the side it lives on; hidden once it has left
+    x: off * travel;
+    y: 0;
+    opacity: off == 0 ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate x { duration: Theme.d; easing: Theme.e; }
+    animate opacity { duration: Theme.q; }
+}
+
+component NavItem inherits TouchArea {
+    in property <string> icon;
+    in property <string> text;
+    in property <int> i;
+    in property <bool> column;
+    property <bool> on: App.tab == i;
+    mouse-cursor: pointer;
+    accessible-role: tab; accessible-label: on ? text + ", current screen" : text;
+    accessible-action-default => { App.act("tab", i, ""); }
+    clicked => { App.act("tab", i, ""); }
+    Icon { y: 9px; height: 34px; size: 28px; text: root.icon; fill: root.on; color: root.on ? Theme.on-pc : Theme.dim; transform-scale: root.pressed ? 0.78 : root.on ? 1.1 : 1; animate transform-scale { duration: Theme.d; easing: Theme.e; } }
+    if root.height > 70px: T { y: 50px; text: root.text; font-size: 14px; font-weight: Theme.wb; color: root.on ? Theme.ink : Theme.dim; }
+}
+
+export component Main inherits Window {
+    title: "Mecanotes";
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 412px;
+    preferred-height: 880px;
+    min-width: 330px;
+    min-height: 480px;
+    background: phone && root.width > 480px ? Theme.pc : Theme.s0;
+    default-font-family: "Mecano Sans";
+    default-font-size: 16px;
+    forward-focus: keys;
+
+    property <bool> phone: App.layout == 1 || (App.layout == 0 && root.width < 820px) || root.width < 640px;
+    property <bool> wide: !phone;
+    // A phone on its side: wide, but with no height to spare
+    property <bool> short: wide && root.height < 610px;
+    property <length> kb: root.virtual-keyboard-size.height;
+    property <length> sa-t: root.safe-area-insets.top;
+    property <length> sa-b: root.safe-area-insets.bottom;
+    property <duration> tick: App.running ? animation-tick() : 0ms;
+    property <bool> sys: Palette.color-scheme == ColorScheme.dark;
+    changed tick => { App.frame(); }
+    changed sys => { Theme.sys-dark = sys; }
+    changed kb => { Theme.kb = kb; }
+    property <length> grid-w: notes.width;
+    changed grid-w => { App.resized(grid-w, wide); }
+    changed wide => { App.resized(grid-w, wide); }
+    init => { Theme.sys-dark = sys; App.resized(grid-w, wide); keys.focus(); }
+
+    // Copying goes through a hidden text field, which works with every windowing system
+    public function copy(t: string) { clip.text = t; clip.select-all(); clip.copy(); }
+    public function edit-focus() { ed.grab(); }
+    public function body-focus() { ed.grab-body(); }
+    // Keys only arrive while something visible has the focus, so it comes back here whenever a panel closes
+    public function rest() { keys.focus(); }
+
+    keys := FocusScope {
+        capture-key-pressed(e) => {
+            if (App.locked) {
+                if (e.text == Key.Backspace) { App.act("pin-key", 10, ""); }
+                else if (e.text == Key.Escape || e.text == Key.Back) { App.act("pin-key", 11, ""); }
+                else if (e.text.is-float()) { App.act("pin-key", e.text.to-float(), ""); }
+                return accept;
+            }
+            if (e.text == Key.Escape || e.text == Key.Back) { App.act("back", 0, ""); return accept; }
+            if (e.modifiers.control) {
+                if (e.text == "n") { App.act("newnote", 0, ""); return accept; }
+                if (e.text == "f") { App.act("tab", 0, "find"); find.grab(); return accept; }
+                if (e.text == ",") { App.act("burger", 0, ""); return accept; }
+                if (e.text >= "1" && e.text <= "4") { App.act("tab", e.text.to-float() - 1, ""); return accept; }
+            }
+            reject
+        }
+
+        frame := Rectangle {
+            property <length> room: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+            x: root.safe-area-insets.left + (room - self.width) / 2;
+            width: phone ? min(room, 480px) : room;
+            clip: true;
+
+            // Everything behind the settings
+            main := Rectangle {
+                x: wide ? App.side-p * 338px : App.side-p * 70px;
+                width: wide ? parent.width - self.x : parent.width;
+                transform-scale: wide ? 1 : 1 - 0.05 * App.side-p;
+                background: Theme.s0;
+                border-radius: phone ? App.side-p * 44px : 0px;
+                clip: true;
+
+                stage := Rectangle {
+                    x: short ? 88px : wide ? 112px : 0px;
+                    width: parent.width - self.x;
+                    property <length> nb: phone ? 96px + root.sa-b : 0px;
+                    property <length> top: (wide ? (short ? 10px : 20px) : 88px) + root.sa-t;
+                    property <length> side-ed: wide ? max(380px, self.width * 0.46) : 0px;
+                    Screen { i: 0; width: parent.width;
+                        notes := Notes { x: 0; width: parent.width - stage.side-ed; pad-top: wide ? 84px + root.sa-t : stage.top; pad-bottom: phone ? stage.nb + 120px : 40px; }
+                        // Search bar, over the notes
+                        Rectangle {
+                            x: 0; y: 0; width: notes.width; height: wide ? 84px + root.sa-t : stage.top - 4px;
+                            background: Theme.s0;
+                            HorizontalLayout {
+                                padding-left: wide ? 16px : 88px; padding-right: 14px; padding-top: root.sa-t + (wide ? 14px : 16px); padding-bottom: wide ? 14px : 12px; spacing: 8px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    find := Field { x: parent.width - self.width; width: App.searching ? parent.width : 0px; opacity: App.searching ? 1 : 0; visible: self.opacity > 0.05; animate width { duration: Theme.d; easing: spring(0); } animate opacity { duration: Theme.q; } hint: "Search notes"; changed-text(v) => { App.edited("find", v); } }
+                                }
+                                IconButton { icon: App.searching ? Icons.close : Icons.search; label: App.searching ? "Close search" : "Search"; on: App.searching; clicked => { find.text = ""; App.act("find", 0, ""); if (App.searching) { find.grab(); } else { keys.focus(); } } }
+                            }
+                        }
+                    }
+                    Screen { i: 1; width: parent.width; Record { x: wide ? (parent.width - self.width) / 2 : 0px; width: wide ? min(parent.width, 760px) : parent.width; pad-top: stage.top; pad-bottom: phone ? stage.nb + 12px : 24px; } }
+                    Screen { i: 2; width: parent.width; Lists { wide: root.wide; pad-top: stage.top; pad-bottom: phone ? stage.nb + 10px : 20px; } }
+                    Screen { i: 3; width: parent.width; Shared { wide: root.wide; pad-top: stage.top; pad-bottom: phone ? stage.nb + 20px : 40px; } }
+
+                    // Desktop: what sits beside the notes when none is open
+                    if wide: Rectangle {
+                        x: parent.width - stage.side-ed; width: stage.side-ed; visible: App.tab == 0;
+                        Rectangle {
+                            x: 0; y: 14px + root.sa-t; width: parent.width - 14px; height: parent.height - 28px - root.sa-t; border-radius: 44px * App.rr; background: Theme.s1;
+                            Spinner { width: min(280px, parent.width * 0.6); height: self.width; shape: App.gear18; colour: Theme.s2; speed: 8;
+                                Spinner { width: 45%; height: 45%; shape: App.gear8; colour: Theme.s3; speed: -16; } }
+                        }
+                    }
+                }
+
+                // Phone: tap outside the menu to close it
+                if App.menu: TouchArea { clicked => { App.act("menu", 0, ""); } }
+                Rectangle { background: Theme.tape; opacity: App.menu ? 0.45 : 0; visible: self.opacity > 0; animate opacity { duration: Theme.q; } }
+
+                fab := Press {
+                    property <bool> there: App.tab == 0 || wide;
+                    label: App.menu ? "Close menu" : "New note";
+                    width: short ? 64px : wide ? 84px : 96px; height: self.width;
+                    x: wide ? (88px - self.width) / 2 + (short ? 0px : 12px) : App.left-handed ? 16px : parent.width - self.width - 16px;
+                    y: wide ? root.sa-t + (short ? 82px : 98px) : parent.height - self.height - stage.nb - 12px;
+                    r: self.width / 2; r-down: self.r;
+                    transform-scale: !there ? 0 : self.down ? 0.88 : 1;
+                    visible: self.transform-scale > 0.01;
+                    clicked => { App.act("menu", 0, ""); }
+                    Spinner { shape: App.cookie9; speed: 14; colour: Theme.pri; }
+                    Icon { size: 44px; text: Icons.add; color: Theme.on-pri; transform-rotation: App.menu ? 135deg : 0deg; animate transform-rotation { duration: Theme.d; easing: Theme.e; } }
+                }
+                for m[i] in [{ t: "Record", icon: Icons.mic, a: "newrec" }, { t: "List", icon: Icons.checklist, a: "newlist" }, { t: "Write", icon: Icons.edit, a: "newnote" }]: Btn {
+                    property <int> k: wide ? i : 2 - i;
+                    width: self.preferred-width + 14px; height: 68px; r: 34px; r-down: 18px; size: 1.12;
+                    text: m.t; icon: m.icon; bg: Theme.pc; fg: Theme.on-pc;
+                    enabled: App.menu; opacity: App.menu ? 1 : 0; visible: self.opacity > 0.01;
+                    x: wide ? fab.x + fab.width + (App.menu ? 14px : -40px) : App.left-handed ? 16px : parent.width - self.width - 16px + (App.menu ? 0px : 60px);
+                    y: wide ? fab.y + i * 76px : fab.y - 80px - k * 76px + (App.menu ? 0px : (k + 1) * 50px);
+                    animate x, y { duration: Theme.d; easing: Theme.e; delay: App.still ? 0ms : k * 35ms; }
+                    animate opacity { duration: Theme.q; }
+                    clicked => { App.act(m.a, 0, ""); }
+                }
+
+                // Navigation: along the bottom on a phone, down the side on a desktop
+                nav := Rectangle {
+                    x: 0; width: wide ? 112px : parent.width;
+                    y: wide ? fab.y + fab.height + 14px : parent.height - self.height + (Theme.kb > 0px ? 200px : 0px);
+                    height: wide ? min(344px, parent.height - fab.y - fab.height - 22px) : 96px + root.sa-b;
+                    background: wide ? transparent : Theme.s1;
+                    property <length> step: wide ? min(84px, self.height / 4) : self.width / 4;
+                    property <length> lane: short ? 88px : self.width;
+                    Rectangle {
+                        x: wide ? (nav.lane - self.width) / 2 : App.tab * nav.step + (nav.step - self.width) / 2;
+                        y: wide ? App.tab * nav.step + 6px : 11px;
+                        width: 70px; height: 42px; border-radius: 21px; background: Theme.pc;
+                        animate x, y { duration: Theme.d; easing: Theme.e; }
+                    }
+                    for n[i] in [{ t: "Notes", icon: Icons.sticky-note-2 }, { t: "Record", icon: Icons.mic }, { t: "Lists", icon: Icons.checklist }, { t: "Shared", icon: Icons.group }]: NavItem {
+                        i: i; text: n.t; icon: n.icon;
+                        x: wide ? 0px : i * nav.step; y: wide ? i * nav.step : 5px; width: wide ? nav.lane : nav.step; height: wide ? nav.step : 80px;
+                    }
+                }
+
+                // Editor: grows out of the card that was tapped
+                edbox := Rectangle {
+                    property <float> o: App.ed-open ? 1 : 0;
+                    animate o { duration: Theme.d; easing: spring(0); }
+                    property <float> k: clamp(o, 0, 1);
+                    property <length> tx: wide ? stage.x + stage.width - stage.side-ed : 0px;
+                    property <length> ty: wide ? 14px + root.sa-t : 0px;
+                    property <length> tw: wide ? stage.side-ed - 14px : parent.width;
+                    property <length> th: wide ? parent.height - 28px - root.sa-t : parent.height;
+                    property <length> fx: App.rx * 1px - main.absolute-position.x;
+                    x: fx + (tx - fx) * k;
+                    y: App.ry * 1px + (ty - App.ry * 1px) * k;
+                    width: App.rw * 1px + (tw - App.rw * 1px) * k;
+                    height: App.rh * 1px + (th - App.rh * 1px) * k;
+                    border-radius: 28px + ((wide ? 44px * App.rr : 0px) - 28px) * k;
+                    clip: true;
+                    opacity: min(1, k * 5);
+                    visible: k > 0.004 && (App.tab == 0 || phone);
+                    background: Theme.card(App.ed-hue);
+                    ed := Editor { x: 0; y: 0; width: edbox.tw; height: edbox.th; opacity: edbox.k; wide: root.wide; pad-top: phone ? root.sa-t : 0px; pad-bottom: phone ? root.sa-b : 0px; }
+                }
+
+                // Settings are open on a phone: tap the notes to close them
+                Rectangle { visible: phone && App.side-p > 0.002; background: Theme.tape; opacity: App.side-p * 0.5; }
+                if App.side-open && phone: TouchArea { clicked => { App.act("burger", 0, ""); } }
+            }
+
+            // Settings. The cog's centre sits exactly on the centre of this panel's rounded corner.
+            side := Rectangle {
+                y: root.sa-t;
+                width: 338px; height: parent.height - self.y;
+                x: min(0px, (App.side-p - 1) * self.width);
+                visible: App.side-p > 0.002;
+                background: Theme.s1;
+                border-top-right-radius: 44px; border-bottom-right-radius: 44px;
+                clip: true;
+                TouchArea { }
+                sf := Flickable {
+                    y: 88px; height: parent.height - self.y;
+                    content-height: sl.preferred-height;
+                    property <length> vy: self.content-y;
+                    changed vy => { App.dial("scroll", vy / 1px, 0); }
+                    sl := VerticalLayout {
+                        width: sf.width; alignment: start; spacing: 8px; padding-left: 14px; padding-right: 14px; padding-bottom: 40px + root.sa-b + Theme.kb;
+                        HorizontalLayout {
+                            height: 96px; padding-left: 6px;
+                            T { text: "Settings"; font-size: 38px; font-weight: 900; vertical-alignment: center; horizontal-stretch: 1; }
+                            Rectangle {
+                                width: 116px;
+                                Spinner { x: 0; y: 12px; width: 72px; height: 72px; shape: App.gear12; colour: Theme.pri; speed: 22; }
+                                Spinner { x: 64px; y: 25px; width: 48px; height: 48px; shape: App.gear8; colour: Theme.tc; turn: (-App.t * 33 - App.kick * 1.5) * 1deg + 22.5deg; }
+                            }
+                        }
+                        Field { hint: "Search settings"; bg: Theme.s3; changed-text(v) => { App.edited("sets", v); } }
+                        for g in App.groups: Group { g: g; }
+                        if App.groups.length == 0: T { text: "No setting by that name."; color: Theme.dim; horizontal-alignment: center; }
+                    }
+                }
+                // The toothed rack the cog rolls along
+                Rectangle { y: 0; height: 88px; background: Theme.s1;
+                    Path { x: 0; y: 72px; width: 338px; height: 15px; viewbox-width: 338; viewbox-height: 15; commands: App.rack; fill: Theme.s3; } }
+            }
+
+            cog := Press {
+                x: 14px + App.side-x * 1px; y: 14px + root.sa-t;
+                width: 60px; height: 60px; r: 30px; r-down: 30px; dip: 0.9;
+                visible: !App.ed-open || wide;
+                label: App.side-open ? "Close settings" : "Settings";
+                clicked => { App.act("burger", 0, ""); }
+                Rectangle {
+                    property <float> c: clamp(App.side-p, 0, 1);
+                    transform-rotation: App.side-p * 540deg;
+                    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; commands: App.cog; fill: Theme.pri; }
+                    Rectangle { y: 28px - 8px * (1 - c); width: 24px; height: 4px; border-radius: 2px; background: Theme.on-pri; transform-rotation: 45deg * c; }
+                    Rectangle { y: 28px; width: 24px * (1 - c); height: 4px; border-radius: 2px; background: Theme.on-pri; }
+                    Rectangle { y: 28px + 8px * (1 - c); width: 24px; height: 4px; border-radius: 2px; background: Theme.on-pri; transform-rotation: -45deg * c; }
+                }
+            }
+
+            // Share sheet: slides up on a phone, sits in the middle on a desktop
+            Rectangle { background: Theme.tape; opacity: App.sheet ? 0.5 : 0; visible: self.opacity > 0; animate opacity { duration: Theme.q; } TouchArea { clicked => { App.act("unsheet", 0, ""); } } }
+            sheet := ShareSheet {
+                property <float> o: App.sheet ? 1 : 0;
+                animate o { duration: Theme.d; easing: spring(0.1); }
+                width: wide ? 540px : parent.width; height: self.preferred-height + (wide ? 0px : 40px);
+                x: (parent.width - self.width) / 2;
+                y: parent.height - (wide ? (parent.height + self.height) / 2 : self.height - 40px) * o;
+                visible: o > 0.002;
+                border-radius: 40px; pad-bottom: phone ? root.sa-b : 0px;
+            }
+
+            Rectangle {
+                width: min(parent.width - 28px, 460px); height: 72px;
+                x: wide ? 126px : (parent.width - self.width) / 2;
+                // On the phone's recorder it drops in from the top, clear of the buttons
+                property <bool> above: phone && App.tab == 1;
+                y: above ? (App.snack-up ? root.sa-t + 88px : -self.height - 20px) : App.snack-up ? parent.height - self.height - (phone ? stage.nb + 14px : 20px) : parent.height + 20px;
+                visible: self.y < parent.height && self.y > -self.height;
+                animate y { duration: Theme.d; easing: Theme.e; }
+                border-radius: 24px; background: Theme.ink;
+                HorizontalLayout {
+                    padding-left: 22px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;
+                    T { text: App.snack; color: Theme.s0; font-weight: Theme.wb; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
+                    if App.snack-undo: Btn { text: "Undo"; bg: Theme.tc; fg: Theme.on-tc; clicked => { App.act("undo", 0, ""); } }
+                }
+            }
+            if App.locked: Lock { }
+        }
+    }
+    clip := TextInput { x: -9000px; width: 10px; height: 10px; read-only: true; accessible-role: none; }
+}

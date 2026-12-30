@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mecanotes</title>
+<meta name="description" content="A notes app that clicks.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fff8f7;color:#251819;font:500 18px system-ui,sans-serif;overscroll-behavior:none}
+@media(prefers-color-scheme:dark){html,body{background:#170f10;color:#f1e9e9}}
+canvas{display:block;width:100vw!important;height:100dvh!important;outline:0;touch-action:none}
+#wait{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:20px;text-align:center;padding:24px}
+#wait img{width:128px;animation:t 6s linear infinite}
+@keyframes t{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#wait img{animation:none}}
+</style>
+</head>
+<body>
+<div id="wait"><img src="icon.png" alt=""><span id="msg">Winding up</span></div>
+<canvas id="canvas" data-slint-auto-resize-to-preferred="false"></canvas>
+<script type="module">
+import init from './mecanotes.js';
+try { await init(); } catch (e) {
+  // Slint leaves its start-up through an exception; anything else is a real failure
+  if (!String(e).includes('Using exceptions for control flow')) { document.getElementById('msg').textContent = 'Mecanotes needs a browser with WebGL.'; console.error(e); throw e; }
+}
+document.getElementById('wait').remove();
+</script>
+</body>
+</html>
