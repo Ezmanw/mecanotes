@@ -1,6 +1,6 @@
 [package]
 name = "mecanotes"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A notes app that clicks. Material 3 Expressive, written in Rust."
 license = "GPL-3.0-only"

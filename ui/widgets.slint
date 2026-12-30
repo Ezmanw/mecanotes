@@ -243,7 +243,11 @@ component Slide inherits Rectangle {
             root.moved(clamp(round((root.lo + (self.mouse-x - 3px) / (root.width - 6px) * (root.hi - root.lo)) / root.step) * root.step, root.lo, root.hi));
         }
         moved => { self.go(); }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.go(); } else if (e.kind == PointerEventKind.up) { root.let-go(); } }
+        pointer-event(e) => { 
+            if (e.kind == PointerEventKind.down) { App.slide-down = true; App.hold = true; self.go(); }
+            else if (e.kind == PointerEventKind.up) { App.slide-down = false; root.let-go(); }
+            else if (e.kind == PointerEventKind.cancel) { App.slide-down = false; }
+        }
     }
 }
 
@@ -255,20 +259,29 @@ component Dial inherits Rectangle {
         Rectangle {
             width: 158px; height: 158px;
             transform-rotation: App.hue * 1deg;
-            transform-scale: ta.pressed ? 0.95 : 1;
+            transform-scale: App.dial-held ? 0.95 : 1;
             animate transform-scale { duration: Theme.d; easing: Theme.e; }
             Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; commands: App.gear18; fill: Theme.s0; }
             Rectangle { y: 16px; width: 10px; height: 32px; border-radius: 5px; background: Theme.pri; }
         }
-        ta := TouchArea {
-            mouse-cursor: grab;
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.down) { App.dial("down", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
-                else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { App.dial("up", 0, 0); }
-            }
-            moved => { App.dial("move", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
-        }
+        // The list would take an up or down drag for scrolling, so DialTouch sits above it and follows this spot
+        property <length> ax: self.absolute-position.x;
+        property <length> ay: self.absolute-position.y;
+        changed ax => { App.dial-x = ax; }
+        changed ay => { App.dial-y = ay; }
+        init => { App.dial-x = ax; App.dial-y = ay; }
     }
+}
+
+export component DialTouch inherits TouchArea {
+    width: 196px;
+    height: 196px;
+    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) { App.dial-held = true; App.dial("down", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
+        else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { App.dial-held = false; App.dial("up", 0, 0); }
+    }
+    moved => { App.dial("move", (self.mouse-x - self.width / 2) / 1px, (self.mouse-y - self.height / 2) / 1px); }
 }
 
 component SettingRow inherits VerticalLayout {

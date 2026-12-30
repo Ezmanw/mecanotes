@@ -109,6 +109,12 @@ export global App {
 
     // settings, snackbar, lock
     in property <[SetGroup]> groups;
+    in property <bool> dial-live; // its group is open
+    in-out property <length> dial-x;
+    in-out property <length> dial-y;
+    in-out property <bool> dial-held;
+    in-out property <bool> slide-down; // a slider is being dragged
+    in-out property <bool> hold; // so the list stays put
     in property <string> snack;
     in property <bool> snack-up;
     in property <bool> snack-undo;

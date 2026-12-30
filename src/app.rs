@@ -488,6 +488,8 @@ impl App {
                 out.push((s.name, s.icon, (base + s.tint) % 360.0, !f.is_empty() || self.open_groups.contains(s.name), items));
             }
         }
+        let live = out.iter().any(|g| g.3 && g.4.iter().any(|s| s.kind == "dial"));
+        self.ui(|u| u.set_dial_live(live));
         // Same groups as before: change them in place so animations and open text boxes carry on
         let same = self.groups.row_count() == out.len()
             && out.iter().enumerate().all(|(i, o)| self.groups.row_data(i).is_some_and(|g| g.name == o.0 && g.items.row_count() == o.4.len()));

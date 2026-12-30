@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 import { App, Theme, Icons } from "theme.slint";
-import { T, Icon, Spinner, Press, IconButton, Btn, Field, Group } from "widgets.slint";
+import { T, Icon, Spinner, Press, IconButton, Btn, Field, Group, DialTouch } from "widgets.slint";
 import { Notes, Record, Lists, Shared, Editor, ShareSheet, Lock } from "screens.slint";
 export { App }
 
@@ -226,6 +226,7 @@ export component Main inherits Window {
                 sf := Flickable {
                     y: 88px; height: parent.height - self.y;
                     content-height: sl.preferred-height;
+                    interactive: !App.hold;
                     property <length> vy: self.content-y;
                     changed vy => { App.dial("scroll", vy / 1px, 0); }
                     sl := VerticalLayout {
@@ -243,6 +244,13 @@ export component Main inherits Window {
                         for g in App.groups: Group { g: g; }
                         if App.groups.length == 0: T { text: "No setting by that name."; color: Theme.dim; horizontal-alignment: center; }
                     }
+                }
+                // The list remembers a press for half a second, so it may only wake up after that
+                Timer { interval: 550ms; running: App.hold && !App.slide-down; triggered => { App.hold = false; } }
+                // Only the part of the list you can see
+                Rectangle {
+                    y: sf.y; height: sf.height; clip: true;
+                    if App.dial-live && App.side-open: DialTouch { x: App.dial-x - parent.absolute-position.x; y: App.dial-y - parent.absolute-position.y; }
                 }
                 // The toothed rack the cog rolls along
                 Rectangle { y: 0; height: 88px; background: Theme.s1;
