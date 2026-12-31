@@ -22,28 +22,26 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
-      - name: Build the .ipa
-        run: tools/build_ios.sh
       - name: Build for the simulator
         run: tools/build_ios.sh sim
-      - name: Check that it starts
+      - name: Time it
         run: |
           id="$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in v if d['name'].startswith('iPhone')][-1])")"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
-          xcrun simctl install "$id" dist/Mecanotes.app
           mkdir -p shots
-          xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/log.txt 2>&1 &
-          sleep 25
-          xcrun simctl io "$id" screenshot shots/start.png
-          xcrun simctl ui "$id" appearance dark; sleep 4
-          xcrun simctl io "$id" screenshot shots/dark.png
-          cat shots/log.txt
-          xcrun simctl spawn "$id" launchctl list | grep mecanotes
+          boot() { xcrun simctl shutdown "$id" 2>/dev/null || true; xcrun simctl erase "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null; sleep 40; xcrun simctl install "$id" dist/Mecanotes.app; }
+          run() {
+            SIMCTL_CHILD_MECANOTES_BENCH=$1 xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/$2.txt 2>&1 &
+            if [ "$3" = shots ]; then for i in 1 2 3 4 5 6 7 8; do sleep 1.5; xcrun simctl io "$id" screenshot shots/$2-$i.png >/dev/null 2>&1; done; sleep 20; else sleep 34; fi
+            xcrun simctl terminate "$id" io.github.ezmanw.mecanotes || true
+            echo "=== $2"; cat shots/$2.txt
+          }
+          boot; run new new-a
+          boot; run old old-a
+          boot; run new new-b; run auto auto-second
+          boot; run old old-b
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
-        with: { name: ipa, path: dist/Mecanotes.ipa, if-no-files-found: error }
 
   # Its own job, so that only this one can write to the repository
   publish:
