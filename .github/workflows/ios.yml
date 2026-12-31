@@ -40,12 +40,10 @@ jobs:
             xcrun simctl terminate "$id" io.github.ezmanw.mecanotes || true
             echo "=== $2"; cat shots/$2.txt
           }
-          boot; run old old-sample yes
-          boot; run new new-sample yes
-          boot; run new new-silent "" yes
-          boot; run old old-silent "" yes
-          boot; run new new-plain; run auto auto-second
-          boot; run old old-plain
+          boot; run new new-a; run auto auto-second
+          boot; run old old-a
+          boot; run new new-b
+          boot; run old old-b
           sudo chmod -R a+r shots
       - uses: actions/upload-artifact@v4
         if: always()

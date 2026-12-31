@@ -19,8 +19,8 @@ const TRAVEL: f32 = 250.0;
 const PITCH: f32 = TRAVEL / 18.0;
 const WAVE_BARS: usize = 56;
 /// Phones prepare each kind of drawing the first time it shows, which takes long enough to see. So after an install or an
-/// update the app draws every screen behind a cover first, at rest and in the middle of a move. Two frames for each.
-const WARM: u8 = 6;
+/// update the app draws every screen behind a cover first, at rest and in the middle of a move.
+const WARM: u8 = 7;
 
 enum Undo {
     Note(i32),
@@ -651,12 +651,9 @@ impl App {
         self.last = Instant::now();
         if self.warm > 0 {
             self.warm -= 1;
-            let (pose, p) = match self.warm {
-                0 => (0, 0.0),
-                1 | 2 => (3, 0.9),
-                3 | 4 => (2, 0.4),
-                _ => (1, 0.0),
-            };
+            // How the screens stand, and how far out the settings are. They swing a little past both ends.
+            const POSES: [(i32, f32); WARM as usize] = [(0, 0.0), (2, 0.01), (3, -0.02), (3, 1.04), (3, 0.9), (2, 0.4), (1, 0.0)];
+            let (pose, p) = POSES[self.warm as usize];
             self.ui(|u| {
                 u.set_warm(pose);
                 u.set_side_x(p * TRAVEL);
