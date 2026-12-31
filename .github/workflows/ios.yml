@@ -28,17 +28,25 @@ jobs:
         run: |
           id="$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in v if d['name'].startswith('iPhone')][-1])")"
           mkdir -p shots
-          boot() { xcrun simctl shutdown "$id" 2>/dev/null || true; xcrun simctl erase "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null; sleep 40; xcrun simctl install "$id" dist/Mecanotes.app; }
-          run() {
-            SIMCTL_CHILD_MECANOTES_BENCH=$1 xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/$2.txt 2>&1 &
-            if [ "$3" = shots ]; then for i in 1 2 3 4 5 6 7 8; do sleep 1.5; xcrun simctl io "$id" screenshot shots/$2-$i.png >/dev/null 2>&1; done; sleep 20; else sleep 34; fi
+          boot() {
+            xcrun simctl shutdown "$id" 2>/dev/null || true; xcrun simctl erase "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null
+            xcrun simctl install "$id" dist/Mecanotes.app
+            for i in $(seq 1 30); do sleep 5; l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 4 ] && break; done; echo "load $(sysctl -n vm.loadavg) after $i"
+          }
+          run() {  # mode name sample silent
+            [ -n "$3" ] && (sudo sample mecanotes 30 4 -wait -mayDie -file "$PWD/shots/$2.sample" >/dev/null 2>&1 &)
+            env SIMCTL_CHILD_MECANOTES_BENCH=$1 ${4:+SIMCTL_CHILD_MECANOTES_SILENT=1} xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/$2.txt 2>&1 &
+            for i in $(seq 1 45); do sleep 2; grep -q "BENCH done" shots/$2.txt && break; done; sleep 6
             xcrun simctl terminate "$id" io.github.ezmanw.mecanotes || true
             echo "=== $2"; cat shots/$2.txt
           }
-          boot; run new new-a
-          boot; run old old-a
-          boot; run new new-b; run auto auto-second
-          boot; run old old-b
+          boot; run old old-sample yes
+          boot; run new new-sample yes
+          boot; run new new-silent "" yes
+          boot; run old old-silent "" yes
+          boot; run new new-plain; run auto auto-second
+          boot; run old old-plain
+          sudo chmod -R a+r shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, if-no-files-found: ignore }
