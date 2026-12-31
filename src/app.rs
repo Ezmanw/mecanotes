@@ -18,10 +18,9 @@ const SAVE: &str = "notes.json";
 const TRAVEL: f32 = 250.0;
 const PITCH: f32 = TRAVEL / 18.0;
 const WAVE_BARS: usize = 56;
-/// Phones prepare each kind of drawing the first time it shows, which takes long enough to see. So there the app draws
-/// every screen once behind a cover before the first one appears.
-#[allow(dead_code)]
-const WARM: bool = cfg!(any(target_os = "android", target_os = "ios"));
+/// Phones prepare each kind of drawing the first time it shows, which takes long enough to see. So after an install or an
+/// update the app draws every screen behind a cover first, at rest and in the middle of a move. Two frames for each.
+const WARM: u8 = 6;
 
 enum Undo {
     Note(i32),
@@ -168,7 +167,6 @@ struct App {
     pin_set: bool,
     /// Frames left behind the cover
     warm: u8,
-    bench: (Instant, usize, Vec<(f32, f32)>, Vec<String>),
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -215,6 +213,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
     let rows = Rc::new(VecModel::default());
     let wave = Rc::new(VecModel::from(vec![0.04; WAVE_BARS]));
     let groups = Rc::new(VecModel::default());
+    let warm = if platform::first_draw() { WARM } else { 0 };
     let app = Rc::new(RefCell::new(App {
         win: win.as_weak(),
         st,
@@ -259,8 +258,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
         pin: String::new(),
         pin_first: None,
         pin_set: false,
-        warm: if bench_new() { 3 } else { 0 },
-        bench: (Instant::now(), 0, vec![], vec![]),
+        warm,
     }));
 
     let ui = Ui::get(&win);
@@ -279,8 +277,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
     ui.set_groups(ModelRc::from(groups));
     ui.set_has_share_sheet(platform::has_share());
     ui.set_touch(platform::touch());
-    ui.set_warm(bench_new());
-    ui.set_cached(bench_new());
+    ui.set_warm((warm > 0) as i32);
 
     macro_rules! hook {
         ($set:ident, |$a:ident $(, $p:ident)*| $body:expr) => {{
@@ -646,13 +643,23 @@ impl App {
     }
 
     fn frame(&mut self) {
-        self.bench_step();
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
         if self.warm > 0 {
             self.warm -= 1;
+            let (pose, p) = match self.warm {
+                0 => (0, 0.0),
+                1 | 2 => (3, 0.9),
+                3 | 4 => (2, 0.4),
+                _ => (1, 0.0),
+            };
+            self.ui(|u| {
+                u.set_warm(pose);
+                u.set_side_x(p * TRAVEL);
+                u.set_side_p(p);
+            });
             if self.warm == 0 {
-                self.ui(|u| u.set_warm(false));
+                platform::drawn();
             }
         }
         let still = self.on("still");
@@ -687,32 +694,6 @@ impl App {
         });
         if !self.moving() {
             self.wake();
-        }
-    }
-
-    fn bench_step(&mut self) {
-        if std::env::var_os("MECANOTES_BENCH").is_none() { return }
-        const STEPS: [(&str, i32); 13] = [("tab", 1), ("tab", 2), ("tab", 3), ("tab", 0), ("menu", 0), ("menu", 0), ("burger", 0), ("burger", 0), ("tab", 1), ("tab", 2), ("tab", 3), ("tab", 0), ("menu", 0)];
-        let at = self.bench.0.elapsed().as_secs_f32();
-        let gap = self.last.elapsed().as_secs_f32() * 1000.0;
-        self.bench.2.push((at, gap));
-        let i = self.bench.1;
-        if i < STEPS.len() && at > 3.0 + 1.5 * i as f32 {
-            self.bench.1 += 1;
-            self.bench.3.push(format!("{at:.2} {:?}", STEPS[i]));
-            self.act(STEPS[i].0, STEPS[i].1, "");
-        }
-        if self.bench.1 == STEPS.len() && at > 24.0 {
-            self.bench.1 += 1;
-            println!("BENCH steps {:?}", self.bench.3);
-            println!("BENCH slow frames (s, ms): {:?}", self.bench.2.iter().filter(|x| x.1 > 25.0).map(|x| format!("{:.2}:{:.0}", x.0, x.1)).collect::<Vec<_>>());
-            for (a, b) in [(0.0, 3.0), (3.0, 9.0), (9.0, 15.0), (15.0, 21.0), (21.0, 24.0)] {
-                let mut v: Vec<f32> = self.bench.2.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1).collect();
-                v.sort_by(f32::total_cmp);
-                if v.is_empty() { continue }
-                println!("BENCH {a}-{b}s frames {} median {:.1} p95 {:.1} max {:.1} lost>25ms {:.0}ms", v.len(), v[v.len() / 2], v[v.len() * 95 / 100], v[v.len() - 1], v.iter().filter(|x| **x > 25.0).map(|x| x - 16.7).sum::<f32>());
-            }
-            println!("BENCH done");
         }
     }
 
@@ -2030,5 +2011,3 @@ impl App {
         }
     }
 }
-
-fn bench_new() -> bool { std::env::var("MECANOTES_BENCH").map_or(WARM, |v| v == "new") }

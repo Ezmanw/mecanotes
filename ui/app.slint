@@ -13,9 +13,9 @@ component Screen inherits Rectangle {
     property <float> show: off == 0 ? 1 : 0;
     animate slide { duration: Theme.d; easing: Theme.e; }
     animate show { duration: Theme.q; }
-    x: App.warm ? 0px : slide;
+    x: App.warm == 0 ? slide : App.warm == 1 ? 0px : 20.3px;
     y: 0;
-    opacity: App.warm ? 1 : show;
+    opacity: App.warm == 0 ? show : App.warm == 2 ? 0.5 : 1;
     visible: self.opacity > 0.01;
 }
 
@@ -150,7 +150,7 @@ export component Main inherits Window {
                     x: wide ? (88px - self.width) / 2 + (short ? 0px : 12px) : App.left-handed ? 16px : parent.width - self.width - 16px;
                     y: wide ? root.sa-t + (short ? 82px : 98px) : parent.height - self.height - stage.nb - 12px;
                     r: self.width / 2; r-down: self.r;
-                    transform-scale: !there ? 0 : self.down ? 0.88 : 1;
+                    transform-scale: !there ? 0 : self.down || App.warm > 1 ? 0.88 : 1;
                     visible: self.transform-scale > 0.01;
                     clicked => { App.act("menu", 0, ""); }
                     Spinner { shape: App.cookie9; speed: 14; colour: Theme.pri; }
@@ -160,11 +160,11 @@ export component Main inherits Window {
                     property <int> k: wide ? i : 2 - i;
                     width: self.preferred-width + 14px; height: 68px; r: 34px; r-down: 18px; size: 1.12;
                     text: m.t; icon: m.icon; bg: Theme.pc; fg: Theme.on-pc;
-                    enabled: App.menu; opacity: App.menu ? 1 : 0; visible: self.opacity > 0.01;
+                    enabled: App.menu; property <float> show: App.menu ? 1 : 0; opacity: App.warm == 0 ? show : App.warm == 2 ? 0.5 : 1; visible: self.opacity > 0.01;
                     x: wide ? fab.x + fab.width + (App.menu ? 14px : -40px) : App.left-handed ? 16px : parent.width - self.width - 16px + (App.menu ? 0px : 60px);
                     y: wide ? fab.y + i * 76px : fab.y - 80px - k * 76px + (App.menu ? 0px : (k + 1) * 50px);
                     animate x, y { duration: Theme.d; easing: Theme.e; delay: App.still ? 0ms : k * 35ms; }
-                    animate opacity { duration: Theme.q; }
+                    animate show { duration: Theme.q; }
                     clicked => { App.act(m.a, 0, ""); }
                 }
 
@@ -192,7 +192,7 @@ export component Main inherits Window {
                 edbox := Rectangle {
                     property <float> o: App.ed-open ? 1 : 0;
                     animate o { duration: Theme.d; easing: spring(0); }
-                    property <float> k: App.warm ? 1 : clamp(o, 0, 1);
+                    property <float> k: App.warm == 0 ? clamp(o, 0, 1) : App.warm == 1 ? 1 : App.warm == 2 ? 0.1 : 0.6;
                     property <length> tx: wide ? stage.x + stage.width - stage.side-ed : 0px;
                     property <length> ty: wide ? 14px + root.sa-t : 0px;
                     property <length> tw: wide ? stage.side-ed - 14px : parent.width;
@@ -219,8 +219,8 @@ export component Main inherits Window {
             side := Rectangle {
                 y: root.sa-t;
                 width: 338px; height: parent.height - self.y;
-                x: App.warm ? 0px : min(0px, (App.side-p - 1) * self.width);
-                visible: App.warm || App.side-p > 0.002;
+                x: App.warm == 1 ? 0px : min(0px, (App.side-p - 1) * self.width);
+                visible: App.warm == 1 || App.side-p > 0.002;
                 background: Theme.s1;
                 border-top-right-radius: 44px; border-bottom-right-radius: 44px;
                 clip: true;
@@ -280,7 +280,7 @@ export component Main inherits Window {
             sheet := ShareSheet {
                 property <float> up: App.sheet ? 1 : 0;
                 animate up { duration: Theme.d; easing: spring(0.1); }
-                property <float> o: App.warm ? 1 : up;
+                property <float> o: App.warm == 0 ? up : App.warm == 1 ? 1 : 0.5;
                 width: wide ? 540px : parent.width; height: self.preferred-height + (wide ? 0px : 40px);
                 x: (parent.width - self.width) / 2;
                 y: parent.height - (wide ? (parent.height + self.height) / 2 : self.height - 40px) * o;
@@ -309,7 +309,7 @@ export component Main inherits Window {
             }
             if App.locked: Lock { }
             // The rounding keeps the renderer from skipping what is underneath
-            if App.warm: Rectangle { background: Theme.s0; border-radius: 1px; Spinner { width: 96px; height: 96px; shape: App.gear12; colour: Theme.pri; speed: 22; } }
+            if App.warm > 0: Rectangle { background: Theme.s0; border-radius: 1px; Spinner { width: 96px; height: 96px; shape: App.gear12; colour: Theme.pri; speed: 22; } }
         }
     }
     clip := TextInput { x: -9000px; width: 10px; height: 10px; read-only: true; accessible-role: none; }

@@ -46,6 +46,30 @@ mod files {
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::*;
 
+/// Phones keep what they prepared for drawing until the app or the system is updated.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod first {
+    fn mark() -> (std::path::PathBuf, String) {
+        (super::cache_dir().join("drawn"), format!("{} {}", env!("CARGO_PKG_VERSION"), super::system()))
+    }
+    pub fn first_draw() -> bool {
+        let (file, now) = mark();
+        std::fs::read_to_string(file).ok() != Some(now)
+    }
+    pub fn drawn() {
+        let (file, now) = mark();
+        let _ = std::fs::write(file, now);
+    }
+}
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod first {
+    pub fn first_draw() -> bool {
+        false
+    }
+    pub fn drawn() {}
+}
+pub use first::*;
+
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub mod mic {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -123,6 +147,12 @@ mod ios {
     /// Shows up in the Files app, so recordings can be taken out.
     pub fn data_dir() -> PathBuf {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Documents/Mecanotes")
+    }
+    pub fn cache_dir() -> PathBuf {
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Caches")
+    }
+    pub fn system() -> String {
+        objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersionString().to_string()
     }
 
     pub fn buzz(ms: &[u64], strength: u8) {
@@ -384,6 +414,12 @@ mod android {
 
     pub fn data_dir() -> PathBuf {
         APP.get().and_then(|a| a.internal_data_path()).unwrap_or_default()
+    }
+    pub fn cache_dir() -> PathBuf {
+        data_dir()
+    }
+    pub fn system() -> String {
+        String::new()
     }
 
     pub fn vm() -> Option<JavaVM> {
