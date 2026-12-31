@@ -18,6 +18,9 @@ const SAVE: &str = "notes.json";
 const TRAVEL: f32 = 250.0;
 const PITCH: f32 = TRAVEL / 18.0;
 const WAVE_BARS: usize = 56;
+/// Phones prepare each kind of drawing the first time it shows, which takes long enough to see. So there the app draws
+/// every screen once behind a cover before the first one appears.
+const WARM: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 enum Undo {
     Note(i32),
@@ -162,6 +165,8 @@ struct App {
     pin: String,
     pin_first: Option<String>,
     pin_set: bool,
+    /// Frames left behind the cover
+    warm: u8,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -252,6 +257,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
         pin: String::new(),
         pin_first: None,
         pin_set: false,
+        warm: if WARM { 3 } else { 0 },
     }));
 
     let ui = Ui::get(&win);
@@ -270,6 +276,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
     ui.set_groups(ModelRc::from(groups));
     ui.set_has_share_sheet(platform::has_share());
     ui.set_touch(platform::touch());
+    ui.set_warm(WARM);
 
     macro_rules! hook {
         ($set:ident, |$a:ident $(, $p:ident)*| $body:expr) => {{
@@ -631,12 +638,18 @@ impl App {
     }
     fn moving(&self) -> bool {
         let target = if self.side.open { TRAVEL } else { 0.0 };
-        (self.on("idle") && !self.on("still")) || self.kick_v.abs() > 1.0 || self.side.pos != target || self.rec.on || self.rec.count > 0 || self.playing || self.snack_left > 0.0
+        self.warm > 0 || (self.on("idle") && !self.on("still")) || self.kick_v.abs() > 1.0 || self.side.pos != target || self.rec.on || self.rec.count > 0 || self.playing || self.snack_left > 0.0
     }
 
     fn frame(&mut self) {
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
+        if self.warm > 0 {
+            self.warm -= 1;
+            if self.warm == 0 {
+                self.ui(|u| u.set_warm(false));
+            }
+        }
         let still = self.on("still");
         if self.on("idle") && !still {
             // Whole turns fit into six minutes for every speed used, so wrapping never shows

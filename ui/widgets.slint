@@ -27,15 +27,21 @@ export component Spinner inherits Rectangle {
     in property <color> colour: Theme.tc;
     in property <float> speed: 14;
     in property <angle> turn: (App.t * speed + (speed < 0 ? -App.kick : App.kick)) * 1deg;
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 100;
-        viewbox-height: 100;
-        commands: root.shape;
-        fill: root.colour;
-        fill-rule: evenodd;
+    // Drawn once and kept as a picture: only the turning costs anything per frame
+    Rectangle {
         transform-rotation: root.turn;
+        Rectangle {
+            cache-rendering-hint: true;
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                commands: root.shape;
+                fill: root.colour;
+                fill-rule: evenodd;
+            }
+        }
     }
     @children
 }
