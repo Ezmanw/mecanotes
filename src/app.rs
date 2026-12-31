@@ -18,6 +18,9 @@ const SAVE: &str = "notes.json";
 const TRAVEL: f32 = 250.0;
 const PITCH: f32 = TRAVEL / 18.0;
 const WAVE_BARS: usize = 56;
+/// Phones prepare each kind of drawing the first time it shows, which takes long enough to see. So after an install or an
+/// update the app draws every screen behind a cover first, at rest and in the middle of a move.
+const WARM: u8 = 7;
 
 enum Undo {
     Note(i32),
@@ -162,6 +165,8 @@ struct App {
     pin: String,
     pin_first: Option<String>,
     pin_set: bool,
+    /// Frames left behind the cover
+    warm: u8,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -208,6 +213,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
     let rows = Rc::new(VecModel::default());
     let wave = Rc::new(VecModel::from(vec![0.04; WAVE_BARS]));
     let groups = Rc::new(VecModel::default());
+    let warm = if platform::first_draw() { WARM } else { 0 };
     let app = Rc::new(RefCell::new(App {
         win: win.as_weak(),
         st,
@@ -252,6 +258,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
         pin: String::new(),
         pin_first: None,
         pin_set: false,
+        warm,
     }));
 
     let ui = Ui::get(&win);
@@ -270,6 +277,7 @@ pub fn start() -> Result<(), slint::PlatformError> {
     ui.set_groups(ModelRc::from(groups));
     ui.set_has_share_sheet(platform::has_share());
     ui.set_touch(platform::touch());
+    ui.set_warm((warm > 0) as i32);
 
     macro_rules! hook {
         ($set:ident, |$a:ident $(, $p:ident)*| $body:expr) => {{
@@ -631,12 +639,26 @@ impl App {
     }
     fn moving(&self) -> bool {
         let target = if self.side.open { TRAVEL } else { 0.0 };
-        (self.on("idle") && !self.on("still")) || self.kick_v.abs() > 1.0 || self.side.pos != target || self.rec.on || self.rec.count > 0 || self.playing || self.snack_left > 0.0
+        self.warm > 0 || (self.on("idle") && !self.on("still")) || self.kick_v.abs() > 1.0 || self.side.pos != target || self.rec.on || self.rec.count > 0 || self.playing || self.snack_left > 0.0
     }
 
     fn frame(&mut self) {
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
+        if self.warm > 0 {
+            self.warm -= 1;
+            // How the screens stand, and how far out the settings are. They swing a little past both ends.
+            const POSES: [(i32, f32); WARM as usize] = [(0, 0.0), (2, 0.01), (3, -0.02), (3, 1.04), (3, 0.9), (2, 0.4), (1, 0.0)];
+            let (pose, p) = POSES[self.warm as usize];
+            self.ui(|u| {
+                u.set_warm(pose);
+                u.set_side_x(p * TRAVEL);
+                u.set_side_p(p);
+            });
+            if self.warm == 0 {
+                platform::drawn();
+            }
+        }
         let still = self.on("still");
         if self.on("idle") && !still {
             // Whole turns fit into six minutes for every speed used, so wrapping never shows
