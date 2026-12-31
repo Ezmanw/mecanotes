@@ -40,7 +40,6 @@ export global App {
 
     // motion, updated every frame while something turns
     in property <bool> running: true;
-    in property <bool> cached: true;
     // The first frames after an install: everything is drawn once behind a cover, so nothing stutters later.
     // 1 has it all in place, 2 and 3 catch it halfway through a move. 0 is the app as normal.
     in property <int> warm;

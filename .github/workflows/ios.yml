@@ -22,32 +22,28 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
+      - name: Build the .ipa
+        run: tools/build_ios.sh
       - name: Build for the simulator
         run: tools/build_ios.sh sim
-      - name: Time it
+      - name: Check that it starts
         run: |
           id="$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in v if d['name'].startswith('iPhone')][-1])")"
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" dist/Mecanotes.app
           mkdir -p shots
-          boot() {
-            xcrun simctl shutdown "$id" 2>/dev/null || true; xcrun simctl erase "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null
-            xcrun simctl install "$id" dist/Mecanotes.app
-            for i in $(seq 1 30); do sleep 5; l=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$l" -lt 4 ] && break; done; echo "load $(sysctl -n vm.loadavg) after $i"
-          }
-          run() {  # mode name sample silent
-            [ -n "$3" ] && (sudo sample mecanotes 30 4 -wait -mayDie -file "$PWD/shots/$2.sample" >/dev/null 2>&1 &)
-            env SIMCTL_CHILD_MECANOTES_BENCH=$1 ${4:+SIMCTL_CHILD_MECANOTES_SILENT=1} xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/$2.txt 2>&1 &
-            for i in $(seq 1 45); do sleep 2; grep -q "BENCH done" shots/$2.txt && break; done; sleep 6
-            xcrun simctl terminate "$id" io.github.ezmanw.mecanotes || true
-            echo "=== $2"; cat shots/$2.txt
-          }
-          boot; run new new-a; run auto auto-second
-          boot; run old old-a
-          boot; run new new-b
-          boot; run old old-b
-          sudo chmod -R a+r shots
+          xcrun simctl launch --console-pty "$id" io.github.ezmanw.mecanotes > shots/log.txt 2>&1 &
+          sleep 25
+          xcrun simctl io "$id" screenshot shots/start.png
+          xcrun simctl ui "$id" appearance dark; sleep 4
+          xcrun simctl io "$id" screenshot shots/dark.png
+          cat shots/log.txt
+          xcrun simctl spawn "$id" launchctl list | grep mecanotes
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: dist/Mecanotes.ipa, if-no-files-found: error }
 
   # Its own job, so that only this one can write to the repository
   publish:
